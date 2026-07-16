@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ClientOnly } from "@tanstack/react-router";
 import { SignIn } from "@/components/wedding/SignIn";
 import { CelebrationGate } from "@/components/wedding/CelebrationGate";
 import { Timeline, type EventRow } from "@/components/wedding/Timeline";
@@ -12,7 +11,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  return <ClientOnly fallback={<Splash />}>{() => <WeddingApp />}</ClientOnly>;
+  return <WeddingApp />;
 }
 
 function Splash() {

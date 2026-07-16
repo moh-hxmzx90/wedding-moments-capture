@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import type { GuestSession } from "@/lib/wedding-storage";
 import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
 import wmAshu from "@/assets/watermark-ashu-shayma.png";
 import wmJoint from "@/assets/watermark-joint.png";
+import { enqueuePhoto, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
 
 function watermarkFor(couple: EventRow["couple_association"]) {
   if (couple === "sohail_bushra") return wmSohail;
@@ -34,6 +34,25 @@ async function compressToTarget(canvas: HTMLCanvasElement, targetBytes: number):
   return blob!;
 }
 
+function QueueBadge() {
+  const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false });
+  useEffect(() => subscribeQueue(setStatus), []);
+  if (status.count === 0) return null;
+  const base = "absolute top-4 right-4 z-30 px-3 py-2 rounded-full text-xs font-body tracking-wide backdrop-blur-md border shadow-lg";
+  if (status.offline) {
+    return (
+      <div className={`${base} bg-red-600/80 border-red-300/40 text-white`}>
+        Network offline: {status.count} pending ⚠️
+      </div>
+    );
+  }
+  return (
+    <div className={`${base} bg-black/60 border-[var(--gold)]/50 text-gold`}>
+      Uploading {status.count} photo{status.count === 1 ? "" : "s"}… ⏳
+    </div>
+  );
+}
+
 export function CameraCapture({
   guest,
   event,
@@ -48,10 +67,9 @@ export function CameraCapture({
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [streaming, setStreaming] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (mode !== "camera") return;
@@ -82,58 +100,41 @@ export function CameraCapture({
     }
   }, [mode]);
 
-  const processAndUpload = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
-    setUploading(true);
-    setError(null);
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(source, 0, 0, w, h);
-
-      // Watermark bottom-right
-      const wm = await loadImage(watermarkFor(event.couple_association));
-      const wmW = Math.round(Math.min(w, h) * 0.22);
-      const wmH = Math.round((wm.height / wm.width) * wmW);
-      const pad = Math.round(wmW * 0.15);
-      ctx.globalAlpha = 0.9;
-      ctx.drawImage(wm, w - wmW - pad, h - wmH - pad, wmW, wmH);
-      ctx.globalAlpha = 1;
-
-      setPreview(canvas.toDataURL("image/jpeg", 0.6));
-
-      const blob = await compressToTarget(canvas, 2.5 * 1024 * 1024);
-      const path = `${event.id}/${guest.id}/${Date.now()}.jpg`;
-      const { error: upErr } = await supabase.storage
-        .from("wedding-photos")
-        .upload(path, blob, { contentType: "image/jpeg", upsert: false });
-      if (upErr) throw upErr;
-
-      const { data: pub } = supabase.storage.from("wedding-photos").getPublicUrl(path);
-      const { error: insErr } = await supabase.from("photos").insert({
-        guest_id: guest.id,
-        event_id: event.id,
-        storage_url: pub.publicUrl || path,
-      });
-      if (insErr) throw insErr;
-
-      setToast("Photo Uploaded Successfully!");
-      setTimeout(() => {
-        setToast(null);
-        setPreview(null);
-      }, 1600);
-    } catch (err: any) {
-      setError(err?.message ?? "Upload failed. Please try again.");
-    } finally {
-      setUploading(false);
-    }
+  const captureAndEnqueue = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(source, 0, 0, w, h);
+    const wm = await loadImage(watermarkFor(event.couple_association));
+    const wmW = Math.round(Math.min(w, h) * 0.22);
+    const wmH = Math.round((wm.height / wm.width) * wmW);
+    const pad = Math.round(wmW * 0.15);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(wm, w - wmW - pad, h - wmH - pad, wmW, wmH);
+    ctx.globalAlpha = 1;
+    const blob = await compressToTarget(canvas, 2.5 * 1024 * 1024);
+    enqueuePhoto({
+      id: Math.random().toString(36).slice(2, 10),
+      blob,
+      guest_id: guest.id,
+      event_id: event.id,
+    });
   };
 
   const snap = async () => {
-    if (!videoRef.current || !streaming) return;
+    if (!videoRef.current || !streaming || busy) return;
     const v = videoRef.current;
-    await processAndUpload(v, v.videoWidth, v.videoHeight);
+    setBusy(true);
+    setFlash(true);
+    setTimeout(() => setFlash(false), 180);
+    try {
+      await captureAndEnqueue(v, v.videoWidth, v.videoHeight);
+    } catch (err: any) {
+      setError(err?.message ?? "Capture failed.");
+    } finally {
+      setTimeout(() => setBusy(false), 100);
+    }
   };
 
   const onFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -145,7 +146,9 @@ export function CameraCapture({
     const url = URL.createObjectURL(file);
     try {
       const img = await loadImage(url);
-      await processAndUpload(img, img.naturalWidth, img.naturalHeight);
+      await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
+      setFlash(true);
+      setTimeout(() => setFlash(false), 180);
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -153,6 +156,7 @@ export function CameraCapture({
 
   return (
     <div className="fixed inset-0 bg-black z-50 flex flex-col">
+      <QueueBadge />
       <header className="flex items-center justify-between px-5 py-4 bg-gradient-to-b from-black/80 to-transparent absolute top-0 inset-x-0 z-10">
         <button
           onClick={onDone}
@@ -185,7 +189,7 @@ export function CameraCapture({
           <div className="absolute bottom-10 inset-x-0 flex items-center justify-center">
             <button
               onClick={snap}
-              disabled={!streaming || uploading}
+            disabled={!streaming}
               aria-label="Capture photo"
               className="h-20 w-20 rounded-full bg-white border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40"
             >
@@ -204,39 +208,21 @@ export function CameraCapture({
             className="hidden"
             onChange={onFileChosen}
           />
-          {!preview && !uploading && (
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
-            >
-              Choose Photo
-            </button>
-          )}
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
+          >
+            Choose Photo
+          </button>
         </div>
       )}
 
-      {uploading && (
-        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-20">
-          <div className="text-center">
-            {preview && (
-              <img
-                src={preview}
-                alt="Preview"
-                className="w-48 h-48 object-cover rounded-2xl border-2 border-[var(--gold)] mx-auto mb-4"
-              />
-            )}
-            <p className="text-gold font-body tracking-[0.3em] uppercase text-xs">Uploading…</p>
-          </div>
-        </div>
+      {flash && (
+        <div className="pointer-events-none absolute inset-0 bg-white/80 z-40 animate-fade-up" style={{ animationDuration: "180ms" }} />
       )}
-
-      {toast && (
-        <div className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none animate-fade-up">
-          <div className="bg-card/95 border-2 border-[var(--gold)] rounded-2xl px-8 py-6 text-center shadow-gold">
-            <div className="text-4xl mb-2">✨</div>
-            <p className="font-display text-xl text-foreground">Photo Uploaded</p>
-            <p className="font-body text-xs text-gold tracking-[0.25em] uppercase mt-1">Successfully</p>
-          </div>
+      {error && (
+        <div className="absolute bottom-32 inset-x-6 z-30 bg-red-600/90 text-white text-center py-2 rounded-lg text-xs font-body">
+          {error}
         </div>
       )}
     </div>

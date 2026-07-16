@@ -151,5 +151,51 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    background-image: var(--gradient-burgundy);
+    background-attachment: fixed;
+    font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
   }
 }
+
+@utility font-display {
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+@utility font-body {
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+@utility text-gold {
+  color: var(--gold);
+}
+
+@utility bg-gold-gradient {
+  background-image: var(--gradient-gold);
+}
+
+@utility shadow-gold {
+  box-shadow: var(--shadow-gold);
+}
+
+@utility shadow-elegant {
+  box-shadow: var(--shadow-elegant);
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px oklch(0.78 0.14 85 / 40%), 0 0 40px oklch(0.78 0.14 85 / 20%); }
+  50% { box-shadow: 0 0 30px oklch(0.78 0.14 85 / 70%), 0 0 60px oklch(0.78 0.14 85 / 40%); }
+}
+
+@utility animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@utility animate-fade-up {
+  animation: fade-up 0.6s ease-out;
+  }

@@ -1,24 +1,63 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { SignIn } from "@/components/wedding/SignIn";
+import { CelebrationGate } from "@/components/wedding/CelebrationGate";
+import { Timeline, type EventRow } from "@/components/wedding/Timeline";
+import { CameraCapture } from "@/components/wedding/CameraCapture";
+import { clearGuest, loadGuest, type GuestSession } from "@/lib/wedding-storage";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
+  return <WeddingApp />;
+}
+
+function Splash() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-dvh flex items-center justify-center">
+      <p className="font-display text-gold text-2xl italic animate-pulse">Wedding Moments…</p>
     </div>
+  );
+}
+
+function WeddingApp() {
+  const [guest, setGuest] = useState<GuestSession | null>(null);
+  const [ready, setReady] = useState(false);
+  const [capture, setCapture] = useState<{ event: EventRow; mode: "camera" | "gallery" } | null>(null);
+
+  useEffect(() => {
+    setGuest(loadGuest());
+    setReady(true);
+  }, []);
+
+  if (!ready) return <Splash />;
+
+  if (!guest) return <SignIn onDone={setGuest} />;
+
+  if (!guest.attending_for) {
+    return <CelebrationGate guest={guest} onDone={setGuest} />;
+  }
+
+  return (
+    <>
+      <Timeline
+        guest={guest}
+        onOpen={(event, mode) => setCapture({ event, mode })}
+        onSignOut={() => {
+          clearGuest();
+          setGuest(null);
+        }}
+      />
+      {capture && (
+        <CameraCapture
+          guest={guest}
+          event={capture.event}
+          mode={capture.mode}
+          onDone={() => setCapture(null)}
+        />
+      )}
+    </>
   );
 }

@@ -79,16 +79,21 @@ export function Timeline({
   return (
     <div className="min-h-dvh px-5 pt-8 pb-16 animate-fade-up">
       <header className="flex items-center justify-between mb-8 max-w-md mx-auto">
-        <div>
+        <button
+          onClick={() => {
+            if (confirm("Reset your profile? You'll need to sign in again.")) {
+              onSignOut();
+            }
+          }}
+          className="font-body text-[10px] tracking-[0.25em] uppercase text-muted-foreground/70 border border-[var(--gold)]/25 rounded-full px-3 py-1.5 hover:text-gold"
+          aria-label="Edit profile"
+        >
+          ⚙ Reset
+        </button>
+        <div className="text-right">
           <p className="font-body text-[10px] tracking-[0.35em] text-gold uppercase">Live Timeline</p>
           <h1 className="font-display text-3xl text-foreground italic">Ceremonies</h1>
         </div>
-        <button
-          onClick={onSignOut}
-          className="font-body text-[10px] tracking-[0.25em] uppercase text-muted-foreground border border-[var(--gold)]/30 rounded-full px-3 py-2 hover:text-gold"
-        >
-          Exit
-        </button>
       </header>
 
       <div className="max-w-md mx-auto space-y-5">

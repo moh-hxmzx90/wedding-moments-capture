@@ -18,6 +18,79 @@ const queue: QueueItem[] = [];
 const listeners = new Set<Listener>();
 let offline = false;
 let processing = false;
+let hydrated = false;
+let hydrating: Promise<void> | null = null;
+
+// --- IndexedDB persistence ---
+const DB_NAME = "wedding_upload_queue";
+const STORE = "photos";
+
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) {
+        db.createObjectStore(STORE, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut(item: QueueItem) {
+  try {
+    const db = await openDB();
+    await new Promise<void>((res, rej) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put(item);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch {
+    /* storage unavailable — keep in-memory only */
+  }
+}
+
+async function idbDelete(id: string) {
+  try {
+    const db = await openDB();
+    await new Promise<void>((res, rej) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch { /* ignore */ }
+}
+
+async function idbGetAll(): Promise<QueueItem[]> {
+  try {
+    const db = await openDB();
+    return await new Promise<QueueItem[]>((res, rej) => {
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).getAll();
+      req.onsuccess = () => res((req.result as QueueItem[]) ?? []);
+      req.onerror = () => rej(req.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function hydrate() {
+  if (hydrated) return;
+  if (hydrating) return hydrating;
+  hydrating = (async () => {
+    const items = await idbGetAll();
+    for (const it of items) queue.push(it);
+    hydrated = true;
+    emit();
+    if (queue.length > 0) void processLoop();
+  })();
+  return hydrating;
+}
 
 function emit() {
   const s: QueueStatus = { count: queue.length, offline: offline && queue.length > 0 };
@@ -27,6 +100,7 @@ function emit() {
 export function subscribeQueue(l: Listener): () => void {
   listeners.add(l);
   l({ count: queue.length, offline: offline && queue.length > 0 });
+  if (!hydrated) void hydrate();
   return () => {
     listeners.delete(l);
   };
@@ -34,6 +108,7 @@ export function subscribeQueue(l: Listener): () => void {
 
 export function enqueuePhoto(item: QueueItem) {
   queue.push(item);
+  void idbPut(item);
   emit();
   void processLoop();
 }
@@ -57,11 +132,13 @@ async function processLoop() {
   if (processing) return;
   processing = true;
   try {
+    await hydrate();
     while (queue.length > 0) {
       const item = queue[0];
       try {
         await uploadOne(item);
         queue.shift();
+        void idbDelete(item.id);
         offline = false;
         emit();
       } catch (err) {
@@ -78,6 +155,7 @@ async function processLoop() {
 }
 
 if (typeof window !== "undefined") {
+  void hydrate();
   window.addEventListener("online", () => {
     offline = false;
     emit();

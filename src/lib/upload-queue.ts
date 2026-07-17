@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { requestBackgroundSync } from "./register-sw";
 
 export interface QueueItem {
   id: string;
@@ -144,6 +145,8 @@ async function processLoop() {
       } catch (err) {
         offline = true;
         emit();
+        // Ask the SW to wake us up when the OS thinks connectivity is back.
+        void requestBackgroundSync();
         await new Promise((r) => setTimeout(r, 5000));
       }
     }
@@ -165,4 +168,12 @@ if (typeof window !== "undefined") {
     offline = true;
     emit();
   });
+  // When the tab returns to the foreground, kick the loop immediately.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void processLoop();
+  });
+}
+
+export function resumeQueue() {
+  void processLoop();
 }

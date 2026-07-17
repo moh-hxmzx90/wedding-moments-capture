@@ -5,6 +5,8 @@ import { CelebrationGate } from "@/components/wedding/CelebrationGate";
 import { Timeline, type EventRow } from "@/components/wedding/Timeline";
 import { CameraCapture } from "@/components/wedding/CameraCapture";
 import { clearGuest, loadGuest, type GuestSession } from "@/lib/wedding-storage";
+import { registerBackgroundSync } from "@/lib/register-sw";
+import { resumeQueue } from "@/lib/upload-queue";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -30,6 +32,7 @@ function WeddingApp() {
   useEffect(() => {
     setGuest(loadGuest());
     setReady(true);
+    registerBackgroundSync(resumeQueue);
   }, []);
 
   if (!ready) return <Splash />;

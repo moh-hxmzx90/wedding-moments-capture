@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { saveGuest, type CoupleChoice, type GuestSession } from "@/lib/wedding-storage";
+import { normalizeMobile, isValidE164 } from "@/lib/phone";
 
 export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
   const [name, setName] = useState("");
@@ -13,8 +14,13 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     if (!name.trim() || !mobile.trim()) return;
     setLoading(true);
     setError(null);
-    const trimmedMobile = mobile.trim();
     const trimmedName = name.trim();
+    const normalizedMobile = normalizeMobile(mobile);
+    if (!isValidE164(normalizedMobile)) {
+      setLoading(false);
+      setError("Please enter a valid mobile number (with country code).");
+      return;
+    }
     const toChoice = (v: string | null | undefined): CoupleChoice | undefined =>
       v === "sohail_bushra" || v === "ashu_shayma" || v === "both" ? v : undefined;
     try {
@@ -22,7 +28,7 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
       // Direct read/write on `guests` is no longer permitted by RLS.
       const { data, error } = await supabase.rpc("register_or_fetch_guest", {
         _name: trimmedName,
-        _mobile: trimmedMobile,
+        _mobile: normalizedMobile,
       });
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;

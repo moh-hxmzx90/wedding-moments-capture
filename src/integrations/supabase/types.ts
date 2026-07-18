@@ -109,7 +109,20 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      register_or_fetch_guest: {
+        Args: { _mobile: string; _name: string }
+        Returns: {
+          attending_for: string
+          id: string
+          is_new: boolean
+          mobile: string
+          name: string
+        }[]
+      }
+      update_guest_attending: {
+        Args: { _attending_for: string; _guest_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

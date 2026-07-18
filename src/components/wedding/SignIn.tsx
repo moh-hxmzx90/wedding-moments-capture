@@ -18,38 +18,22 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     const toChoice = (v: string | null | undefined): CoupleChoice | undefined =>
       v === "sohail_bushra" || v === "ashu_shayma" || v === "both" ? v : undefined;
     try {
-      // 1. Look up existing guest by mobile — treat as returning-user login.
-      const { data: existing, error: lookupErr } = await supabase
-        .from("guests")
-        .select("id, name, mobile, attending_for")
-        .eq("mobile", trimmedMobile)
-        .maybeSingle();
-      if (lookupErr) throw lookupErr;
-
-      if (existing) {
-        const g: GuestSession = {
-          id: existing.id,
-          name: existing.name,
-          mobile: existing.mobile,
-          attending_for: toChoice(existing.attending_for),
-        };
-        saveGuest(g);
-        onDone(g);
-        return;
-      }
-
-      // 2. First-time guest — insert.
-      const { data, error } = await supabase
-        .from("guests")
-        .insert({ name: trimmedName, mobile: trimmedMobile, attending_for: "both" })
-        .select("id, name, mobile, attending_for")
-        .single();
+      // Secure RPC: returns existing guest by mobile, or inserts a new one.
+      // Direct read/write on `guests` is no longer permitted by RLS.
+      const { data, error } = await supabase.rpc("register_or_fetch_guest", {
+        _name: trimmedName,
+        _mobile: trimmedMobile,
+      });
       if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw new Error("Could not register guest.");
       const g: GuestSession = {
-        id: data.id,
-        name: data.name,
-        mobile: data.mobile,
-        attending_for: undefined,
+        id: row.id,
+        name: row.name,
+        mobile: row.mobile,
+        // Brand-new guests must go through the Celebration Gate.
+        // Returning guests keep whatever choice they saved previously.
+        attending_for: row.is_new ? undefined : toChoice(row.attending_for),
       };
       saveGuest(g);
       onDone(g);

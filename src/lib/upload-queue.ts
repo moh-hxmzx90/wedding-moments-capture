@@ -21,6 +21,15 @@ let offline = false;
 let processing = false;
 let hydrated = false;
 let hydrating: Promise<void> | null = null;
+let retryAttempt = 0;
+const RETRY_BASE_MS = 5000;
+const RETRY_MAX_MS = 5 * 60 * 1000; // cap at 5 minutes
+
+function nextBackoffMs(attempt: number): number {
+  const exp = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
+  // full jitter to avoid thundering herd across tabs
+  return Math.round(Math.random() * exp);
+}
 
 // --- IndexedDB persistence ---
 const DB_NAME = "wedding_upload_queue";
@@ -141,16 +150,20 @@ async function processLoop() {
         queue.shift();
         void idbDelete(item.id);
         offline = false;
+        retryAttempt = 0;
         emit();
       } catch (err) {
         offline = true;
         emit();
         // Ask the SW to wake us up when the OS thinks connectivity is back.
         void requestBackgroundSync();
-        await new Promise((r) => setTimeout(r, 5000));
+        const wait = nextBackoffMs(retryAttempt);
+        retryAttempt = Math.min(retryAttempt + 1, 10);
+        await new Promise((r) => setTimeout(r, wait));
       }
     }
     offline = false;
+    retryAttempt = 0;
     emit();
   } finally {
     processing = false;
@@ -161,6 +174,7 @@ if (typeof window !== "undefined") {
   void hydrate();
   window.addEventListener("online", () => {
     offline = false;
+    retryAttempt = 0;
     emit();
     void processLoop();
   });

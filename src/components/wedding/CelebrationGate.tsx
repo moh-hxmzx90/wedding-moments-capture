@@ -42,10 +42,10 @@ export function CelebrationGate({
     if (!selected) return;
     setLoading(true);
     try {
-      const { error } = await supabase
-        .from("guests")
-        .update({ attending_for: selected })
-        .eq("id", guest.id);
+      const { error } = await supabase.rpc("update_guest_attending", {
+        _guest_id: guest.id,
+        _attending_for: selected,
+      });
       if (error) throw error;
       const next = { ...guest, attending_for: selected };
       saveGuest(next);

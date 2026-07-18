@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { saveGuest, type GuestSession } from "@/lib/wedding-storage";
+import { saveGuest, type CoupleChoice, type GuestSession } from "@/lib/wedding-storage";
 
 export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
   const [name, setName] = useState("");
@@ -13,10 +13,35 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     if (!name.trim() || !mobile.trim()) return;
     setLoading(true);
     setError(null);
+    const trimmedMobile = mobile.trim();
+    const trimmedName = name.trim();
+    const toChoice = (v: string | null | undefined): CoupleChoice | undefined =>
+      v === "sohail_bushra" || v === "ashu_shayma" || v === "both" ? v : undefined;
     try {
+      // 1. Look up existing guest by mobile — treat as returning-user login.
+      const { data: existing, error: lookupErr } = await supabase
+        .from("guests")
+        .select("id, name, mobile, attending_for")
+        .eq("mobile", trimmedMobile)
+        .maybeSingle();
+      if (lookupErr) throw lookupErr;
+
+      if (existing) {
+        const g: GuestSession = {
+          id: existing.id,
+          name: existing.name,
+          mobile: existing.mobile,
+          attending_for: toChoice(existing.attending_for),
+        };
+        saveGuest(g);
+        onDone(g);
+        return;
+      }
+
+      // 2. First-time guest — insert.
       const { data, error } = await supabase
         .from("guests")
-        .insert({ name: name.trim(), mobile: mobile.trim(), attending_for: "both" })
+        .insert({ name: trimmedName, mobile: trimmedMobile, attending_for: "both" })
         .select("id, name, mobile, attending_for")
         .single();
       if (error) throw error;

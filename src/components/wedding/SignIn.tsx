@@ -27,14 +27,13 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       if (!row) throw new Error("Could not register guest.");
-      const choice = toChoice(row.attending_for);
       const g: GuestSession = {
         id: row.id,
         name: row.name,
         mobile: row.mobile,
-        // Treat placeholder default 'both' as "not yet chosen" only for brand-new guests.
+        // Brand-new guests must go through the Celebration Gate.
         // Returning guests keep whatever choice they saved previously.
-        attending_for: choice,
+        attending_for: row.is_new ? undefined : toChoice(row.attending_for),
       };
       saveGuest(g);
       onDone(g);

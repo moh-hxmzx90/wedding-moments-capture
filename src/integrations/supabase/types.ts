@@ -114,6 +114,7 @@ export type Database = {
         Returns: {
           attending_for: string
           id: string
+          is_new: boolean
           mobile: string
           name: string
         }[]

@@ -109,6 +109,48 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_photo_signed_url: {
+        Args: { _photo_id: string; _ttl_seconds?: number }
+        Returns: string
+      }
+      is_admin: { Args: never; Returns: boolean }
+      list_active_events: {
+        Args: never
+        Returns: {
+          couple_association: string
+          gallery_closes_at: string
+          id: string
+          status: string
+          title: string
+        }[]
+      }
+      list_event_photos: {
+        Args: {
+          _event_id: string
+          _limit?: number
+          _offset?: number
+          _ttl_seconds?: number
+        }
+        Returns: {
+          couple_association: string
+          created_at: string
+          event_id: string
+          guest_name: string
+          id: string
+          signed_url: string
+        }[]
+      }
+      list_public_events: {
+        Args: never
+        Returns: {
+          couple_association: string
+          created_at: string
+          gallery_closes_at: string
+          id: string
+          status: string
+          title: string
+        }[]
+      }
       register_or_fetch_guest: {
         Args: { _mobile: string; _name: string }
         Returns: {
@@ -119,6 +161,7 @@ export type Database = {
           name: string
         }[]
       }
+      set_active_event: { Args: { _event_id: string }; Returns: undefined }
       update_guest_attending: {
         Args: { _attending_for: string; _guest_id: string }
         Returns: undefined

@@ -45,7 +45,11 @@ export function Timeline({
   useEffect(() => {
     let mounted = true;
     const fetchAll = async () => {
-      const { data } = await supabase.from("events").select("*").order("created_at");
+      // Direct reads on `events` are admin-only; the guest app goes through
+      // the SECURITY DEFINER RPC which pre-filters by celebration choice.
+      const { data } = await supabase.rpc("fetch_events_secure", {
+        _attending_for: guest.attending_for ?? "both",
+      });
       if (mounted && data) {
         setEvents(data as EventRow[]);
         setLoading(false);
@@ -66,15 +70,10 @@ export function Timeline({
       mounted = false;
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [guest.attending_for]);
 
-  const filtered = useMemo(() => {
-    const choice = guest.attending_for;
-    if (!choice || choice === "both") return events;
-    return events.filter(
-      (e) => e.couple_association === choice || e.couple_association === "joint",
-    );
-  }, [events, guest.attending_for]);
+  // The RPC already applies the celebration-choice filter server-side.
+  const filtered = events;
 
   return (
     <div className="min-h-dvh px-5 pt-8 pb-16 animate-fade-up">

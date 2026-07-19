@@ -129,13 +129,14 @@ async function uploadOne(item: QueueItem): Promise<void> {
     .from("wedding-photos")
     .upload(path, item.blob, { contentType: "image/jpeg", upsert: false });
   if (upErr) throw upErr;
-  const { data: pub } = supabase.storage.from("wedding-photos").getPublicUrl(path);
-  const { error: insErr } = await supabase.from("photos").insert({
-    guest_id: item.guest_id,
-    event_id: item.event_id,
-    storage_url: pub.publicUrl || path,
+  // Record metadata through the SECURITY DEFINER RPC — direct writes on
+  // public.photos are locked down to admins by RLS.
+  const { error: rpcErr } = await supabase.rpc("upload_photo_secure", {
+    _guest_id: item.guest_id,
+    _event_id: item.event_id,
+    _storage_url: path,
   });
-  if (insErr) throw insErr;
+  if (rpcErr) throw rpcErr;
 }
 
 async function processLoop() {

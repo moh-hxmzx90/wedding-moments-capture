@@ -109,6 +109,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      check_guest_session: { Args: { _guest_id: string }; Returns: boolean }
+      fetch_events_secure: {
+        Args: { _attending_for?: string }
+        Returns: {
+          couple_association: string
+          created_at: string
+          gallery_closes_at: string
+          id: string
+          status: string
+          title: string
+        }[]
+      }
       get_photo_signed_url: {
         Args: { _photo_id: string; _ttl_seconds?: number }
         Returns: string
@@ -165,6 +177,10 @@ export type Database = {
       update_guest_attending: {
         Args: { _attending_for: string; _guest_id: string }
         Returns: undefined
+      }
+      upload_photo_secure: {
+        Args: { _event_id: string; _guest_id: string; _storage_url: string }
+        Returns: string
       }
     }
     Enums: {

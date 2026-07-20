@@ -11,6 +11,7 @@ export interface QueueItem {
 export type QueueStatus = {
   count: number;
   offline: boolean;
+  retrying: boolean;
 };
 
 type Listener = (s: QueueStatus) => void;
@@ -18,6 +19,7 @@ type Listener = (s: QueueStatus) => void;
 const queue: QueueItem[] = [];
 const listeners = new Set<Listener>();
 let offline = false;
+let retrying = false;
 let processing = false;
 let hydrated = false;
 let hydrating: Promise<void> | null = null;
@@ -103,13 +105,22 @@ async function hydrate() {
 }
 
 function emit() {
-  const s: QueueStatus = { count: queue.length, offline: offline && queue.length > 0 };
+  const hasItems = queue.length > 0;
+  const s: QueueStatus = {
+    count: queue.length,
+    offline: offline && hasItems,
+    retrying: retrying && hasItems && !offline,
+  };
   listeners.forEach((l) => l(s));
 }
 
 export function subscribeQueue(l: Listener): () => void {
   listeners.add(l);
-  l({ count: queue.length, offline: offline && queue.length > 0 });
+  l({
+    count: queue.length,
+    offline: offline && queue.length > 0,
+    retrying: retrying && queue.length > 0 && !offline,
+  });
   if (!hydrated) void hydrate();
   return () => {
     listeners.delete(l);
@@ -139,6 +150,23 @@ async function uploadOne(item: QueueItem): Promise<void> {
   if (rpcErr) throw rpcErr;
 }
 
+async function checkOnline(): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3500);
+    // Lightweight ping to the Supabase project (HEAD to REST root). Any HTTP
+    // response — even 401/404 — means the network is reachable.
+    const url = `${(import.meta as any).env?.VITE_SUPABASE_URL ?? ""}/auth/v1/health`;
+    if (!url) return true;
+    await fetch(url, { method: "GET", mode: "no-cors", cache: "no-store", signal: ctrl.signal });
+    clearTimeout(t);
+    return true;
+  } catch {
+    return typeof navigator !== "undefined" ? !!navigator.onLine : true;
+  }
+}
+
 async function processLoop() {
   if (processing) return;
   processing = true;
@@ -151,10 +179,13 @@ async function processLoop() {
         queue.shift();
         void idbDelete(item.id);
         offline = false;
+        retrying = false;
         retryAttempt = 0;
         emit();
       } catch (err) {
-        offline = true;
+        const online = await checkOnline();
+        offline = !online;
+        retrying = online;
         emit();
         // Ask the SW to wake us up when the OS thinks connectivity is back.
         void requestBackgroundSync();
@@ -164,6 +195,7 @@ async function processLoop() {
       }
     }
     offline = false;
+    retrying = false;
     retryAttempt = 0;
     emit();
   } finally {
@@ -185,10 +217,18 @@ if (typeof window !== "undefined") {
   });
   // When the tab returns to the foreground, kick the loop immediately.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void processLoop();
+    if (document.visibilityState === "visible") {
+      retryAttempt = 0;
+      void processLoop();
+    }
+  });
+  window.addEventListener("focus", () => {
+    retryAttempt = 0;
+    void processLoop();
   });
 }
 
 export function resumeQueue() {
+  retryAttempt = 0;
   void processLoop();
 }

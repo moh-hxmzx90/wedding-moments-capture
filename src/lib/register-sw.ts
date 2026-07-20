@@ -30,22 +30,40 @@ export function registerBackgroundSync(onResume: () => void) {
   }
 
   navigator.serviceWorker.addEventListener("message", (event) => {
-    if (event.data?.type === "resume-upload-queue") onResume();
+    if (
+      event.data?.type === "resume-upload-queue" ||
+      event.data?.type === "wedding-upload-queue:item-uploaded" ||
+      event.data?.type === "wedding-upload-queue:error"
+    ) {
+      onResume();
+    }
   });
 
   navigator.serviceWorker
     .register("/sw.js", { scope: "/" })
+    .then((reg) => {
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+      reg.active?.postMessage({
+        type: "wedding-upload-queue:config",
+        supabaseUrl,
+        publishableKey,
+      });
+      reg.active?.postMessage({ type: "wedding-upload-queue:flush" });
+    })
     .catch((err) => console.warn("[sw] registration failed", err));
 }
 
 export async function requestBackgroundSync() {
   if (typeof window === "undefined") return;
   try {
-    const reg = await navigator.serviceWorker?.ready;
+    const reg = await navigator.serviceWorker?.getRegistration("/");
+    if (!reg) return;
+    reg.active?.postMessage({ type: "wedding-upload-queue:flush" });
     // Background Sync is supported on Chromium; iOS Safari will throw here.
     // In that case the in-page queue keeps retrying while the tab is alive.
     // @ts-expect-error — sync is not in the TS lib but exists on ServiceWorkerRegistration.
-    await reg?.sync?.register("wedding-upload-queue");
+    await reg.sync?.register("wedding-upload-queue");
   } catch {
     /* not supported — fall back to in-page retry */
   }

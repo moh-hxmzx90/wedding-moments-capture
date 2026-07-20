@@ -4,7 +4,7 @@ import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
 import wmAshu from "@/assets/watermark-ashu-shayma.png";
 import wmJoint from "@/assets/watermark-joint.png";
-import { enqueuePhoto, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
+import { enqueuePhoto, resumeQueue, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
 
 function watermarkFor(couple: EventRow["couple_association"]) {
   if (couple === "sohail_bushra") return wmSohail;

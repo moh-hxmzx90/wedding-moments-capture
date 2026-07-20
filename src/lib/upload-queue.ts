@@ -117,6 +117,16 @@ function emit() {
   listeners.forEach((l) => l(s));
 }
 
+function removeQueuedItem(id: string) {
+  const index = queue.findIndex((item) => item.id === id);
+  if (index >= 0) queue.splice(index, 1);
+  void idbDelete(id);
+  offline = false;
+  retrying = false;
+  retryAttempt = 0;
+  emit();
+}
+
 export function subscribeQueue(l: Listener): () => void {
   listeners.add(l);
   l({
@@ -246,6 +256,18 @@ async function processLoop() {
 
 if (typeof window !== "undefined") {
   void hydrate();
+  navigator.serviceWorker?.addEventListener("message", (event) => {
+    if (event.data?.type === "wedding-upload-queue:item-uploaded" && event.data.itemId) {
+      removeQueuedItem(event.data.itemId);
+    }
+    if (event.data?.type === "wedding-upload-queue:error") {
+      console.error("[upload-queue] Background sync failed", event.data);
+      if (event.data.message && Date.now() - lastDiagnosticAt > DIAGNOSTIC_TOAST_MS) {
+        lastDiagnosticAt = Date.now();
+        toast.error(`Background upload blocked: ${event.data.message}`);
+      }
+    }
+  });
   window.addEventListener("online", () => {
     offline = false;
     retryAttempt = 0;

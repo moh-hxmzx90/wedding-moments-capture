@@ -30,13 +30,7 @@ export function registerBackgroundSync(onResume: () => void) {
   }
 
   navigator.serviceWorker.addEventListener("message", (event) => {
-    if (
-      event.data?.type === "resume-upload-queue" ||
-      event.data?.type === "wedding-upload-queue:item-uploaded" ||
-      event.data?.type === "wedding-upload-queue:error"
-    ) {
-      onResume();
-    }
+    if (event.data?.type === "resume-upload-queue") onResume();
   });
 
   navigator.serviceWorker
@@ -44,12 +38,16 @@ export function registerBackgroundSync(onResume: () => void) {
     .then((reg) => {
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-      reg.active?.postMessage({
+      const configure = (active: ServiceWorker | null) => active?.postMessage({
         type: "wedding-upload-queue:config",
         supabaseUrl,
         publishableKey,
       });
-      reg.active?.postMessage({ type: "wedding-upload-queue:flush" });
+      configure(reg.active);
+      navigator.serviceWorker.ready.then((readyReg) => {
+        configure(readyReg.active);
+        readyReg.active?.postMessage({ type: "wedding-upload-queue:flush" });
+      });
     })
     .catch((err) => console.warn("[sw] registration failed", err));
 }

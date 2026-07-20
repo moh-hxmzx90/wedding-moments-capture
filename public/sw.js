@@ -77,11 +77,16 @@ async function uploadOne(item) {
   if (!item || !item.id || !item.blob || !item.guest_id || !item.event_id) return;
 
   const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.jpg`;
+  const authHeaders = {
+    apikey: publishableKey,
+    ...(publishableKey.startsWith("sb_publishable_") || publishableKey.startsWith("sb_secret_")
+      ? {}
+      : { Authorization: `Bearer ${publishableKey}` }),
+  };
   const uploadResponse = await fetch(`${supabaseUrl}/storage/v1/object/${BUCKET}/${encodePath(path)}`, {
     method: "POST",
     headers: {
-      apikey: publishableKey,
-      Authorization: `Bearer ${publishableKey}`,
+      ...authHeaders,
       "Content-Type": "image/jpeg",
       "x-upsert": "false",
     },
@@ -95,8 +100,7 @@ async function uploadOne(item) {
   const rpcResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/upload_photo_secure`, {
     method: "POST",
     headers: {
-      apikey: publishableKey,
-      Authorization: `Bearer ${publishableKey}`,
+      ...authHeaders,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({

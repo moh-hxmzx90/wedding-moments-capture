@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { requestBackgroundSync } from "./register-sw";
+import { toast } from "sonner";
 
 export interface QueueItem {
   id: string;
@@ -24,8 +25,10 @@ let processing = false;
 let hydrated = false;
 let hydrating: Promise<void> | null = null;
 let retryAttempt = 0;
+let lastDiagnosticAt = 0;
 const RETRY_BASE_MS = 5000;
 const RETRY_MAX_MS = 5 * 60 * 1000; // cap at 5 minutes
+const DIAGNOSTIC_TOAST_MS = 30_000;
 
 function nextBackoffMs(attempt: number): number {
   const exp = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
@@ -129,9 +132,46 @@ export function subscribeQueue(l: Listener): () => void {
 
 export function enqueuePhoto(item: QueueItem) {
   queue.push(item);
-  void idbPut(item);
+  void idbPut(item).then(() => requestBackgroundSync());
   emit();
   void processLoop();
+}
+
+function getErrorStatus(err: unknown): string | number | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const value = err as Record<string, unknown>;
+  return value.statusCode as string | number | undefined ?? value.status as string | number | undefined;
+}
+
+function getErrorMessage(err: unknown): string {
+  if (!err) return "Upload failed";
+  if (err instanceof Error) return err.message;
+  if (typeof err === "object") {
+    const value = err as Record<string, unknown>;
+    return String(value.message ?? value.error ?? value.code ?? "Upload failed");
+  }
+  return String(err);
+}
+
+function reportUploadFailure(err: unknown, item: QueueItem) {
+  const status = getErrorStatus(err);
+  const message = getErrorMessage(err);
+  console.error("[upload-queue] Supabase upload failed", {
+    status,
+    message,
+    itemId: item.id,
+    eventId: item.event_id,
+    guestId: item.guest_id,
+    size: item.blob.size,
+    error: err,
+  });
+
+  const shouldToast = status === 400 || status === "400" || status === 403 || status === "403" || status === 500 || status === "500";
+  const now = Date.now();
+  if (shouldToast && now - lastDiagnosticAt > DIAGNOSTIC_TOAST_MS) {
+    lastDiagnosticAt = now;
+    toast.error(`Upload blocked (${status}): ${message}`);
+  }
 }
 
 async function uploadOne(item: QueueItem): Promise<void> {
@@ -183,6 +223,7 @@ async function processLoop() {
         retryAttempt = 0;
         emit();
       } catch (err) {
+        reportUploadFailure(err, item);
         const online = await checkOnline();
         offline = !online;
         retrying = online;
@@ -229,6 +270,11 @@ if (typeof window !== "undefined") {
 }
 
 export function resumeQueue() {
+  retryAttempt = 0;
+  void processLoop();
+}
+
+export function processUploadQueue() {
   retryAttempt = 0;
   void processLoop();
 }

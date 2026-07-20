@@ -23,15 +23,24 @@ async function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 async function compressToTarget(canvas: HTMLCanvasElement, targetBytes: number): Promise<Blob> {
-  let quality = 0.92;
+  let quality = 0.8;
   let blob: Blob | null = null;
   for (let i = 0; i < 8; i++) {
     blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
     if (!blob) throw new Error("Could not encode image");
-    if (blob.size <= targetBytes || quality <= 0.4) break;
-    quality -= 0.1;
+    if (blob.size <= targetBytes || quality <= 0.62) break;
+    quality -= 0.04;
   }
   return blob!;
+}
+
+function fitWithinMaxDimension(width: number, height: number, maxDimension = 1920) {
+  const longest = Math.max(width, height);
+  const scale = longest > maxDimension ? maxDimension / longest : 1;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }
 
 function QueueBadge() {
@@ -105,19 +114,20 @@ export function CameraCapture({
   }, [mode]);
 
   const captureAndEnqueue = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
+    const size = fitWithinMaxDimension(w, h);
     const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(source, 0, 0, w, h);
+    ctx.drawImage(source, 0, 0, size.width, size.height);
     const wm = await loadImage(watermarkFor(event.couple_association));
-    const wmW = Math.round(Math.min(w, h) * 0.22);
+    const wmW = Math.round(Math.min(size.width, size.height) * 0.22);
     const wmH = Math.round((wm.height / wm.width) * wmW);
     const pad = Math.round(wmW * 0.15);
     ctx.globalAlpha = 0.9;
-    ctx.drawImage(wm, w - wmW - pad, h - wmH - pad, wmW, wmH);
+    ctx.drawImage(wm, size.width - wmW - pad, size.height - wmH - pad, wmW, wmH);
     ctx.globalAlpha = 1;
-    const blob = await compressToTarget(canvas, 2.5 * 1024 * 1024);
+    const blob = await compressToTarget(canvas, 900 * 1024);
     enqueuePhoto({
       id: Math.random().toString(36).slice(2, 10),
       blob,

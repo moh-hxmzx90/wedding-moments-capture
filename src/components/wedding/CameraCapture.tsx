@@ -35,21 +35,25 @@ async function compressToTarget(canvas: HTMLCanvasElement, targetBytes: number):
 }
 
 function QueueBadge() {
-  const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false });
+  const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false, retrying: false });
   useEffect(() => subscribeQueue(setStatus), []);
   if (status.count === 0) return null;
   const base = "absolute top-4 right-4 z-30 px-3 py-2 rounded-full text-xs font-body tracking-wide backdrop-blur-md border shadow-lg";
+  const onTap = () => resumeQueue();
   if (status.offline) {
     return (
-      <div className={`${base} bg-red-600/80 border-red-300/40 text-white`}>
+      <button onClick={onTap} className={`${base} bg-red-600/80 border-red-300/40 text-white`}>
         Network offline: {status.count} pending ⚠️
-      </div>
+      </button>
     );
   }
+  const label = status.retrying
+    ? `Retrying upload… ${status.count} pending`
+    : `Syncing ${status.count} photo${status.count === 1 ? "" : "s"}…`;
   return (
-    <div className={`${base} bg-black/60 border-[var(--gold)]/50 text-gold`}>
-      Uploading {status.count} photo{status.count === 1 ? "" : "s"}… ⏳
-    </div>
+    <button onClick={onTap} className={`${base} bg-black/60 border-[var(--gold)]/50 text-gold`}>
+      {label} ⏳
+    </button>
   );
 }
 

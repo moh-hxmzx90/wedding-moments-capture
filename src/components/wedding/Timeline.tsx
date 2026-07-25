@@ -119,7 +119,7 @@ function EventCard({
     event.couple_association === "sohail_bushra"
       ? "Sohail ❤ Bushra"
       : event.couple_association === "ashu_shayma"
-      ? "Ashu ❤ Shayma"
+      ? "Sabir ❤ Sheima"
       : "Joint Celebration";
 
   if (event.status === "upcoming") {

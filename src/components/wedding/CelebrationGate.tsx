@@ -16,7 +16,7 @@ const OPTIONS: {
   },
   {
     value: "ashu_shayma",
-    title: "ASHU ❤ SHAYMA",
+    title: "SABIR ❤ SHEIMA",
     subtitle: "Two hearts, one journey",
     tintClass: "border-[oklch(0.72_0.09_175)]/70 shadow-[0_0_30px_-8px_oklch(0.72_0.09_175/40%)]",
   },

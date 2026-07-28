@@ -43,6 +43,17 @@ function fitWithinMaxDimension(width: number, height: number, maxDimension = 192
   };
 }
 
+// Best-effort ambient-light heuristic. iOS Safari does not expose AmbientLightSensor,
+// so AUTO simply enables torch when we can't detect otherwise.
+function isDimAmbient() {
+  try {
+    const hour = new Date().getHours();
+    return hour >= 18 || hour < 7;
+  } catch {
+    return false;
+  }
+}
+
 function QueueBadge() {
   const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false, retrying: false });
   useEffect(() => subscribeQueue(setStatus), []);

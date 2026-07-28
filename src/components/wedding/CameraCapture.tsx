@@ -83,29 +83,70 @@ export function CameraCapture({
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [facing, setFacing] = useState<"environment" | "user">("environment");
+  const [torchMode, setTorchMode] = useState<"off" | "on" | "auto">("off");
+  const [torchSupported, setTorchSupported] = useState(false);
+  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     if (mode !== "camera") return;
-    let stream: MediaStream | null = null;
+    let cancelled = false;
+    setStreaming(false);
+    // Stop any existing stream before requesting a new one
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1920 } },
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1920 },
+            height: { ideal: 1920 },
+          },
           audio: false,
         });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
           setStreaming(true);
         }
+        const track = stream.getVideoTracks()[0];
+        const caps: any = track?.getCapabilities?.() ?? {};
+        setTorchSupported(!!caps.torch && facing === "environment");
+        if (!caps.torch) setTorchMode("off");
       } catch (err: any) {
-        setError(err?.message ?? "Camera access denied. Please allow camera in Safari settings.");
+        if (!cancelled) setError(err?.message ?? "Camera access denied. Please allow camera in Safari settings.");
       }
     })();
     return () => {
-      stream?.getTracks().forEach((t) => t.stop());
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     };
-  }, [mode]);
+  }, [mode, facing]);
+
+  // Apply torch state whenever it changes
+  useEffect(() => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track || !torchSupported) return;
+    const wantTorch = torchMode === "on" || (torchMode === "auto" && isDimAmbient());
+    (track.applyConstraints as any)({ advanced: [{ torch: wantTorch }] }).catch(() => {
+      // Ignore torch failures silently
+    });
+  }, [torchMode, torchSupported, streaming]);
+
+  const cycleTorch = () => {
+    setTorchMode((m) => (m === "off" ? "on" : m === "on" ? "auto" : "off"));
+  };
+  const flipCamera = () => {
+    setTorchMode("off");
+    setFacing((f) => (f === "environment" ? "user" : "environment"));
+  };
 
   useEffect(() => {
     if (mode === "gallery") {
@@ -190,7 +231,7 @@ export function CameraCapture({
             ref={videoRef}
             playsInline
             muted
-            className="w-full h-full object-cover"
+            className={`w-full h-full object-cover ${facing === "user" ? "scale-x-[-1]" : ""}`}
           />
           {!streaming && !error && (
             <p className="absolute text-white/70 font-body">Preparing camera…</p>
@@ -200,6 +241,28 @@ export function CameraCapture({
               <p className="text-white text-center font-body">{error}</p>
             </div>
           )}
+          {/* Camera controls: flip + torch */}
+          <div className="absolute top-20 right-4 z-20 flex flex-col gap-3">
+            <button
+              onClick={flipCamera}
+              aria-label="Flip camera"
+              className="h-11 w-11 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md flex items-center justify-center text-lg shadow-lg active:scale-95"
+            >
+              🔄
+            </button>
+            {torchSupported && (
+              <button
+                onClick={cycleTorch}
+                aria-label={`Flash ${torchMode}`}
+                className="h-11 w-11 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md flex flex-col items-center justify-center shadow-lg active:scale-95 relative"
+              >
+                <span className="text-lg leading-none">⚡</span>
+                <span className="text-[8px] tracking-widest font-body mt-0.5 uppercase">
+                  {torchMode}
+                </span>
+              </button>
+            )}
+          </div>
           <div className="absolute bottom-10 inset-x-0 flex items-center justify-center">
             <button
               onClick={snap}

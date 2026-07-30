@@ -97,7 +97,10 @@ export function CameraCapture({
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [torchMode, setTorchMode] = useState<"off" | "on" | "auto">("off");
   const [torchSupported, setTorchSupported] = useState(false);
+  const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number } | null>(null);
+  const [zoom, setZoom] = useState(1);
   const streamRef = useRef<MediaStream | null>(null);
+  const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
 
   useEffect(() => {
     if (mode !== "camera") return;
@@ -130,6 +133,14 @@ export function CameraCapture({
         const caps: any = track?.getCapabilities?.() ?? {};
         setTorchSupported(!!caps.torch && facing === "environment");
         if (!caps.torch) setTorchMode("off");
+        if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > caps.zoom.min) {
+          const min = caps.zoom.min ?? 1;
+          setZoomCaps({ min, max: caps.zoom.max, step: caps.zoom.step || 0.1 });
+          setZoom(min);
+        } else {
+          setZoomCaps(null);
+          setZoom(1);
+        }
       } catch (err: any) {
         if (!cancelled) setError(err?.message ?? "Camera access denied. Please allow camera in Safari settings.");
       }
@@ -151,11 +162,43 @@ export function CameraCapture({
     });
   }, [torchMode, torchSupported, streaming]);
 
+  // Apply zoom whenever it changes
+  useEffect(() => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track || !zoomCaps) return;
+    (track.applyConstraints as any)({ advanced: [{ zoom }] }).catch(() => {
+      // Ignore unsupported zoom values silently
+    });
+  }, [zoom, zoomCaps, streaming]);
+
+  const clampZoom = (v: number) => {
+    if (!zoomCaps) return 1;
+    return Math.min(zoomCaps.max, Math.max(zoomCaps.min, v));
+  };
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (!zoomCaps || e.touches.length !== 2) return;
+    const [a, b] = [e.touches[0], e.touches[1]];
+    pinchRef.current = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom };
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!zoomCaps || e.touches.length !== 2 || !pinchRef.current) return;
+    const [a, b] = [e.touches[0], e.touches[1]];
+    const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const ratio = dist / (pinchRef.current.dist || 1);
+    setZoom(clampZoom(pinchRef.current.zoom * ratio));
+  };
+  const onTouchEnd = () => {
+    pinchRef.current = null;
+  };
+
   const cycleTorch = () => {
     setTorchMode((m) => (m === "off" ? "on" : m === "on" ? "auto" : "off"));
   };
   const flipCamera = () => {
     setTorchMode("off");
+    setZoom(1);
+    setZoomCaps(null);
     setFacing((f) => (f === "environment" ? "user" : "environment"));
   };
 
@@ -237,7 +280,13 @@ export function CameraCapture({
       </header>
 
       {mode === "camera" && (
-        <div className="flex-1 relative flex items-center justify-center">
+        <div
+          className="flex-1 relative flex items-center justify-center touch-none"
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchEnd}
+        >
           <video
             ref={videoRef}
             playsInline
@@ -274,6 +323,40 @@ export function CameraCapture({
               </button>
             )}
           </div>
+          {zoomCaps && (
+            <div className="absolute bottom-36 inset-x-0 z-20 flex flex-col items-center gap-3 px-8">
+              <span className="px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
+                {zoom.toFixed(1)}x
+              </span>
+              <div className="flex items-center gap-2">
+                {[1, 2, 3, 5]
+                  .filter((p) => p >= zoomCaps.min && p <= zoomCaps.max)
+                  .map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => setZoom(clampZoom(p))}
+                      className={`h-9 w-9 rounded-full border text-[11px] font-body backdrop-blur-md active:scale-95 ${
+                        Math.abs(zoom - p) < 0.05
+                          ? "bg-gold-gradient text-primary-foreground border-transparent"
+                          : "bg-black/60 border-[var(--gold)]/50 text-gold"
+                      }`}
+                    >
+                      {p}x
+                    </button>
+                  ))}
+              </div>
+              <input
+                type="range"
+                aria-label="Zoom"
+                min={zoomCaps.min}
+                max={zoomCaps.max}
+                step={zoomCaps.step}
+                value={zoom}
+                onChange={(e) => setZoom(clampZoom(Number(e.target.value)))}
+                className="w-full max-w-[240px] accent-[var(--gold)]"
+              />
+            </div>
+          )}
           <div className="absolute bottom-10 inset-x-0 flex items-center justify-center">
             <button
               onClick={snap}

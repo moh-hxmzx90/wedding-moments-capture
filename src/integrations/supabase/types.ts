@@ -69,21 +69,21 @@ export type Database = {
         Row: {
           created_at: string
           event_id: string
-          guest_id: string
+          guest_id: string | null
           id: string
           storage_url: string
         }
         Insert: {
           created_at?: string
           event_id: string
-          guest_id: string
+          guest_id?: string | null
           id?: string
           storage_url: string
         }
         Update: {
           created_at?: string
           event_id?: string
-          guest_id?: string
+          guest_id?: string | null
           id?: string
           storage_url?: string
         }

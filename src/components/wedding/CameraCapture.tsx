@@ -12,6 +12,13 @@ function watermarkFor(couple: EventRow["couple_association"]) {
   return wmJoint;
 }
 
+function stampTextFor(event: EventRow) {
+  const fromDb = event.watermark_text?.trim();
+  if (fromDb) return fromDb;
+  if (event.couple_association === "ashu_shayma") return "#SabirWedsSheima";
+  return "#SohailWedsBushra";
+}
+
 async function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -99,6 +106,7 @@ export function CameraCapture({
   const [torchSupported, setTorchSupported] = useState(false);
   const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number } | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [stampOn, setStampOn] = useState(true);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
 
@@ -222,6 +230,20 @@ export function CameraCapture({
     ctx.globalAlpha = 0.9;
     ctx.drawImage(wm, size.width - wmW - pad, size.height - wmH - pad, wmW, wmH);
     ctx.globalAlpha = 1;
+    if (stampOn) {
+      const text = stampTextFor(event);
+      const fontSize = Math.max(14, Math.round(Math.min(size.width, size.height) * 0.038));
+      ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.globalAlpha = 0.82;
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = Math.round(fontSize * 0.35);
+      ctx.fillStyle = "#F6E7E2";
+      ctx.fillText(text, pad, size.height - pad);
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+    }
     const blob = await compressToTarget(canvas, 900 * 1024);
     enqueuePhoto({
       id: Math.random().toString(36).slice(2, 10),
@@ -322,6 +344,20 @@ export function CameraCapture({
                 </span>
               </button>
             )}
+          </div>
+          <div className="absolute bottom-24 inset-x-0 z-20 flex justify-center px-8">
+            <button
+              onClick={() => setStampOn((s) => !s)}
+              aria-pressed={stampOn}
+              className={`flex items-center gap-2 px-4 py-2 rounded-full border text-[11px] font-body tracking-[0.15em] uppercase backdrop-blur-md active:scale-95 ${
+                stampOn
+                  ? "bg-gold-gradient text-primary-foreground border-transparent shadow-gold"
+                  : "bg-black/60 border-[var(--gold)]/50 text-gold"
+              }`}
+            >
+              <span>✨ Add Event Stamp</span>
+              <span className="opacity-80">{stampOn ? "ON" : "OFF"}</span>
+            </button>
           </div>
           {zoomCaps && (
             <div className="absolute bottom-36 inset-x-0 z-20 flex flex-col items-center gap-3 px-8">

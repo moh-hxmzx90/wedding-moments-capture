@@ -22,7 +22,6 @@ export type Database = {
           id: string
           status: string
           title: string
-          watermark_text: string | null
         }
         Insert: {
           couple_association: string
@@ -31,7 +30,6 @@ export type Database = {
           id?: string
           status: string
           title: string
-          watermark_text?: string | null
         }
         Update: {
           couple_association?: string
@@ -40,7 +38,6 @@ export type Database = {
           id?: string
           status?: string
           title?: string
-          watermark_text?: string | null
         }
         Relationships: []
       }
@@ -122,7 +119,6 @@ export type Database = {
           id: string
           status: string
           title: string
-          watermark_text: string
         }[]
       }
       get_photo_signed_url: {
@@ -138,7 +134,6 @@ export type Database = {
           id: string
           status: string
           title: string
-          watermark_text: string
         }[]
       }
       list_event_photos: {
@@ -166,7 +161,6 @@ export type Database = {
           id: string
           status: string
           title: string
-          watermark_text: string
         }[]
       }
       register_or_fetch_guest: {

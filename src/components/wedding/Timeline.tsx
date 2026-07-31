@@ -8,7 +8,6 @@ interface EventRow {
   status: "upcoming" | "active" | "over";
   couple_association: "sohail_bushra" | "ashu_shayma" | "joint";
   gallery_closes_at: string | null;
-  watermark_text?: string | null;
   created_at: string;
 }
 

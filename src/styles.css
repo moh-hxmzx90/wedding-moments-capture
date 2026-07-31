@@ -63,36 +63,40 @@
 
 :root {
   --radius: 0.625rem;
-  /* Deep Burgundy #6a1b29 as background */
-  --background: oklch(0.318 0.104 15);
-  --foreground: oklch(0.98 0.02 85);
-  --card: oklch(0.26 0.09 15);
-  --card-foreground: oklch(0.98 0.02 85);
-  --popover: oklch(0.26 0.09 15);
-  --popover-foreground: oklch(0.98 0.02 85);
-  /* Warm Gold #d4af37 */
-  --primary: oklch(0.78 0.14 85);
-  --primary-foreground: oklch(0.2 0.06 15);
-  --secondary: oklch(0.36 0.09 15);
-  --secondary-foreground: oklch(0.98 0.02 85);
-  --muted: oklch(0.36 0.09 15);
-  --muted-foreground: oklch(0.82 0.05 85);
-  --accent: oklch(0.78 0.14 85);
-  --accent-foreground: oklch(0.2 0.06 15);
+  /* Warm Soft Pearl #FAFAFA */
+  --background: oklch(0.985 0.002 60);
+  /* Deep Charcoal #212121 */
+  --foreground: oklch(0.262 0 0);
+  /* Elevated Cream / White cards */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.262 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.262 0 0);
+  /* Metallic Rose Gold #D48C80 */
+  --primary: oklch(0.705 0.077 32);
+  --primary-foreground: oklch(0.995 0.004 70);
+  --secondary: oklch(0.955 0.011 60);
+  --secondary-foreground: oklch(0.262 0 0);
+  --muted: oklch(0.955 0.011 60);
+  --muted-foreground: oklch(0.48 0.015 40);
+  /* Warm Sunset Copper #E09F67 */
+  --accent: oklch(0.762 0.098 62);
+  --accent-foreground: oklch(0.262 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.78 0.14 85 / 30%);
-  --input: oklch(0.78 0.14 85 / 25%);
-  --ring: oklch(0.78 0.14 85);
-  --gold: oklch(0.78 0.14 85);
-  --gold-soft: oklch(0.88 0.1 85);
-  --burgundy-deep: oklch(0.22 0.08 15);
-  --rose-tint: oklch(0.72 0.14 15);
-  --mint-tint: oklch(0.72 0.09 175);
-  --gradient-burgundy: linear-gradient(160deg, oklch(0.34 0.11 15) 0%, oklch(0.22 0.08 15) 100%);
-  --gradient-gold: linear-gradient(135deg, oklch(0.86 0.12 85) 0%, oklch(0.7 0.15 75) 100%);
-  --shadow-gold: 0 10px 40px -10px oklch(0.78 0.14 85 / 45%);
-  --shadow-elegant: 0 20px 50px -20px oklch(0 0 0 / 60%);
+  --border: oklch(0.705 0.077 32 / 28%);
+  --input: oklch(0.705 0.077 32 / 22%);
+  --ring: oklch(0.705 0.077 32);
+  /* Rose gold takes over the legacy `gold` token so every surface retunes */
+  --gold: oklch(0.66 0.085 32);
+  --gold-soft: oklch(0.762 0.098 62);
+  --burgundy-deep: oklch(0.19 0.006 20);
+  --rose-tint: oklch(0.705 0.077 32);
+  --mint-tint: oklch(0.762 0.098 62);
+  --gradient-burgundy: linear-gradient(160deg, oklch(0.995 0.004 70) 0%, oklch(0.965 0.012 55) 100%);
+  --gradient-gold: linear-gradient(135deg, oklch(0.74 0.075 30) 0%, oklch(0.72 0.1 55) 100%);
+  --shadow-gold: 0 10px 30px -12px oklch(0.705 0.077 32 / 50%);
+  --shadow-elegant: 0 18px 40px -22px oklch(0.262 0 0 / 30%);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);

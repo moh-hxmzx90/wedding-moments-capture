@@ -106,7 +106,6 @@ export function CameraCapture({
   const [torchSupported, setTorchSupported] = useState(false);
   const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number } | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [stampOn, setStampOn] = useState(true);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
 
@@ -230,7 +229,7 @@ export function CameraCapture({
     ctx.globalAlpha = 0.9;
     ctx.drawImage(wm, size.width - wmW - pad, size.height - wmH - pad, wmW, wmH);
     ctx.globalAlpha = 1;
-    if (stampOn) {
+    {
       const text = stampTextFor(event);
       const fontSize = Math.max(14, Math.round(Math.min(size.width, size.height) * 0.038));
       ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;

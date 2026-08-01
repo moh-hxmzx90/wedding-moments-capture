@@ -106,7 +106,6 @@ export function CameraCapture({
   const [torchSupported, setTorchSupported] = useState(false);
   const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number } | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [stampOn, setStampOn] = useState(true);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
 
@@ -230,7 +229,7 @@ export function CameraCapture({
     ctx.globalAlpha = 0.9;
     ctx.drawImage(wm, size.width - wmW - pad, size.height - wmH - pad, wmW, wmH);
     ctx.globalAlpha = 1;
-    if (stampOn) {
+    {
       const text = stampTextFor(event);
       const fontSize = Math.max(14, Math.round(Math.min(size.width, size.height) * 0.038));
       ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
@@ -323,85 +322,81 @@ export function CameraCapture({
               <p className="text-white text-center font-body">{error}</p>
             </div>
           )}
-          {/* Camera controls: flip + torch */}
-          <div className="absolute top-20 right-4 z-20 flex flex-col gap-3">
-            <button
-              onClick={flipCamera}
-              aria-label="Flip camera"
-              className="h-11 w-11 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md flex items-center justify-center text-lg shadow-lg active:scale-95"
-            >
-              🔄
-            </button>
-            {torchSupported && (
-              <button
-                onClick={cycleTorch}
-                aria-label={`Flash ${torchMode}`}
-                className="h-11 w-11 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md flex flex-col items-center justify-center shadow-lg active:scale-95 relative"
-              >
-                <span className="text-lg leading-none">⚡</span>
-                <span className="text-[8px] tracking-widest font-body mt-0.5 uppercase">
-                  {torchMode}
-                </span>
-              </button>
-            )}
-          </div>
-          <div className="absolute bottom-24 inset-x-0 z-20 flex justify-center px-8">
-            <button
-              onClick={() => setStampOn((s) => !s)}
-              aria-pressed={stampOn}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full border text-[11px] font-body tracking-[0.15em] uppercase backdrop-blur-md active:scale-95 ${
-                stampOn
-                  ? "bg-gold-gradient text-primary-foreground border-transparent shadow-gold"
-                  : "bg-black/60 border-[var(--gold)]/50 text-gold"
-              }`}
-            >
-              <span>✨ Add Event Stamp</span>
-              <span className="opacity-80">{stampOn ? "ON" : "OFF"}</span>
-            </button>
-          </div>
+          {/* Floating zoom factor badge */}
           {zoomCaps && (
-            <div className="absolute bottom-36 inset-x-0 z-20 flex flex-col items-center gap-3 px-8">
-              <span className="px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
-                {zoom.toFixed(1)}x
-              </span>
-              <div className="flex items-center gap-2">
-                {[1, 2, 3, 5]
-                  .filter((p) => p >= zoomCaps.min && p <= zoomCaps.max)
-                  .map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => setZoom(clampZoom(p))}
-                      className={`h-9 w-9 rounded-full border text-[11px] font-body backdrop-blur-md active:scale-95 ${
-                        Math.abs(zoom - p) < 0.05
-                          ? "bg-gold-gradient text-primary-foreground border-transparent"
-                          : "bg-black/60 border-[var(--gold)]/50 text-gold"
-                      }`}
-                    >
-                      {p}x
-                    </button>
-                  ))}
-              </div>
-              <input
-                type="range"
-                aria-label="Zoom"
-                min={zoomCaps.min}
-                max={zoomCaps.max}
-                step={zoomCaps.step}
-                value={zoom}
-                onChange={(e) => setZoom(clampZoom(Number(e.target.value)))}
-                className="w-full max-w-[240px] accent-[var(--gold)]"
-              />
-            </div>
+            <span className="absolute top-24 right-4 z-20 px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
+              {zoom.toFixed(1)}x
+            </span>
           )}
-          <div className="absolute bottom-10 inset-x-0 flex items-center justify-center">
-            <button
-              onClick={snap}
-            disabled={!streaming}
-              aria-label="Capture photo"
-              className="h-20 w-20 rounded-full bg-white border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40"
-            >
-              <span className="block h-full w-full rounded-full border-2 border-transparent" />
-            </button>
+
+          {/* Bottom control stack */}
+          <div className="absolute bottom-0 inset-x-0 z-20 pb-8 pt-6 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-4">
+            {zoomCaps && (
+              <>
+                <div className="flex items-center gap-2">
+                  {[1, 2, 3, 5]
+                    .filter((p) => p >= zoomCaps.min && p <= zoomCaps.max)
+                    .map((p) => (
+                      <button
+                        key={p}
+                        onClick={() => setZoom(clampZoom(p))}
+                        className={`h-9 w-9 rounded-full border text-[11px] font-body backdrop-blur-md active:scale-95 ${
+                          Math.abs(zoom - p) < 0.05
+                            ? "bg-gold-gradient text-primary-foreground border-transparent"
+                            : "bg-black/60 border-[var(--gold)]/50 text-gold"
+                        }`}
+                      >
+                        {p}x
+                      </button>
+                    ))}
+                </div>
+                <input
+                  type="range"
+                  aria-label="Zoom"
+                  min={zoomCaps.min}
+                  max={zoomCaps.max}
+                  step={zoomCaps.step}
+                  value={zoom}
+                  onChange={(e) => setZoom(clampZoom(Number(e.target.value)))}
+                  className="w-full max-w-[240px] accent-[var(--gold)]"
+                />
+              </>
+            )}
+            <div className="w-full grid grid-cols-3 items-center px-5">
+              <div className="flex justify-start">
+                {torchSupported && (
+                  <button
+                    onClick={cycleTorch}
+                    aria-label={`Flash ${torchMode}`}
+                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
+                  >
+                    ⚡ {torchMode}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  onClick={snap}
+                  disabled={!streaming}
+                  aria-label="Capture photo"
+                  className="h-20 w-20 rounded-full bg-white border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40"
+                >
+                  <span className="block h-full w-full rounded-full border-2 border-transparent" />
+                </button>
+                <span className="text-[10px] tracking-[0.25em] uppercase text-white/70 font-body">
+                  Tap to capture
+                </span>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  onClick={flipCamera}
+                  aria-label="Flip camera"
+                  className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
+                >
+                  🔄 Flip
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

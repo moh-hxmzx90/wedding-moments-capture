@@ -343,6 +343,65 @@ export function CameraCapture({
     if (videoInputRef.current) videoInputRef.current.value = "";
   };
 
+  const stopRecording = () => {
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") rec.stop();
+  };
+
+  const startRecording = () => {
+    const stream = streamRef.current;
+    if (!stream || recording) return;
+    clearClip();
+    const mimeType = pickRecorderMime();
+    let rec: MediaRecorder;
+    try {
+      rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    } catch {
+      toast.error("Video recording is not supported on this browser.");
+      return;
+    }
+    chunksRef.current = [];
+    rec.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+    };
+    rec.onstop = () => {
+      const type = rec.mimeType || mimeType || "video/mp4";
+      const blob = new Blob(chunksRef.current, { type });
+      chunksRef.current = [];
+      const ext = extForVideo(type);
+      const file = new File([blob], `clip-${Date.now()}.${ext}`, { type });
+      const url = URL.createObjectURL(blob);
+      setClip({ file, url, duration: 0 });
+      readVideoDuration(url)
+        .then((d) => setClip((c) => (c ? { ...c, duration: Number.isFinite(d) ? d : 0 } : c)))
+        .catch(() => {});
+      setRecording(false);
+      recorderRef.current = null;
+    };
+    recorderRef.current = rec;
+    setElapsed(0);
+    setRecording(true);
+    rec.start();
+  };
+
+  // Recording timer + hard 60s stop
+  useEffect(() => {
+    if (!recording) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const secs = (Date.now() - started) / 1000;
+      setElapsed(secs);
+      if (secs >= MAX_VIDEO_SECONDS) stopRecording();
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [recording]);
+
+  // Stop any active recording when leaving video mode
+  useEffect(() => {
+    if (captureMode !== "video" && recording) stopRecording();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [captureMode]);
+
   const onVideoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;

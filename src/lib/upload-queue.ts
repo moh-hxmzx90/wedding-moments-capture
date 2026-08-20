@@ -7,6 +7,12 @@ export interface QueueItem {
   blob: Blob;
   guest_id: string;
   event_id: string;
+  /** 'photo' (default) or 'video' */
+  media_type?: "photo" | "video";
+  /** MIME type for the storage upload, defaults to image/jpeg */
+  content_type?: string;
+  /** File extension without the dot, defaults to jpg */
+  ext?: string;
 }
 
 export type QueueStatus = {

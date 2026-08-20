@@ -132,9 +132,13 @@ export function CameraCapture({
   const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
   const [clipError, setClipError] = useState<string | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
-    if (mode !== "camera" || captureMode !== "photo") return;
+    if (mode !== "camera") return;
     let cancelled = false;
     setStreaming(false);
     // Stop any existing stream before requesting a new one
@@ -148,7 +152,7 @@ export function CameraCapture({
             width: { ideal: 1920 },
             height: { ideal: 1920 },
           },
-          audio: false,
+          audio: captureMode === "video",
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());

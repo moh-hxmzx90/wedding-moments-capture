@@ -64,6 +64,28 @@ function isDimAmbient() {
 
 const MAX_VIDEO_SECONDS = 60;
 
+function pickRecorderMime(): string | undefined {
+  const candidates = [
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  if (typeof MediaRecorder === "undefined") return undefined;
+  return candidates.find((c) => {
+    try {
+      return MediaRecorder.isTypeSupported(c);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function fmt(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function extForVideo(mime: string) {
   if (mime.includes("quicktime")) return "mov";
   if (mime.includes("webm")) return "webm";
@@ -132,9 +154,13 @@ export function CameraCapture({
   const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
   const [clipError, setClipError] = useState<string | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
-    if (mode !== "camera" || captureMode !== "photo") return;
+    if (mode !== "camera") return;
     let cancelled = false;
     setStreaming(false);
     // Stop any existing stream before requesting a new one
@@ -148,7 +174,7 @@ export function CameraCapture({
             width: { ideal: 1920 },
             height: { ideal: 1920 },
           },
-          audio: false,
+          audio: captureMode === "video",
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -316,6 +342,65 @@ export function CameraCapture({
     setClipError(null);
     if (videoInputRef.current) videoInputRef.current.value = "";
   };
+
+  const stopRecording = () => {
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") rec.stop();
+  };
+
+  const startRecording = () => {
+    const stream = streamRef.current;
+    if (!stream || recording) return;
+    clearClip();
+    const mimeType = pickRecorderMime();
+    let rec: MediaRecorder;
+    try {
+      rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    } catch {
+      toast.error("Video recording is not supported on this browser.");
+      return;
+    }
+    chunksRef.current = [];
+    rec.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+    };
+    rec.onstop = () => {
+      const type = rec.mimeType || mimeType || "video/mp4";
+      const blob = new Blob(chunksRef.current, { type });
+      chunksRef.current = [];
+      const ext = extForVideo(type);
+      const file = new File([blob], `clip-${Date.now()}.${ext}`, { type });
+      const url = URL.createObjectURL(blob);
+      setClip({ file, url, duration: 0 });
+      readVideoDuration(url)
+        .then((d) => setClip((c) => (c ? { ...c, duration: Number.isFinite(d) ? d : 0 } : c)))
+        .catch(() => {});
+      setRecording(false);
+      recorderRef.current = null;
+    };
+    recorderRef.current = rec;
+    setElapsed(0);
+    setRecording(true);
+    rec.start();
+  };
+
+  // Recording timer + hard 60s stop
+  useEffect(() => {
+    if (!recording) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const secs = (Date.now() - started) / 1000;
+      setElapsed(secs);
+      if (secs >= MAX_VIDEO_SECONDS) stopRecording();
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [recording]);
+
+  // Stop any active recording when leaving video mode
+  useEffect(() => {
+    if (captureMode !== "video" && recording) stopRecording();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [captureMode]);
 
   const onVideoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

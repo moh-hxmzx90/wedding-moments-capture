@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { GuestSession } from "@/lib/wedding-storage";
 import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
@@ -59,6 +60,24 @@ function isDimAmbient() {
   } catch {
     return false;
   }
+}
+
+const MAX_VIDEO_SECONDS = 60;
+
+function extForVideo(mime: string) {
+  if (mime.includes("quicktime")) return "mov";
+  if (mime.includes("webm")) return "webm";
+  return "mp4";
+}
+
+function readVideoDuration(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("video");
+    el.preload = "metadata";
+    el.onloadedmetadata = () => resolve(el.duration);
+    el.onerror = () => reject(new Error("Could not read video metadata"));
+    el.src = url;
+  });
 }
 
 function QueueBadge() {

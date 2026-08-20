@@ -64,6 +64,28 @@ function isDimAmbient() {
 
 const MAX_VIDEO_SECONDS = 60;
 
+function pickRecorderMime(): string | undefined {
+  const candidates = [
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  if (typeof MediaRecorder === "undefined") return undefined;
+  return candidates.find((c) => {
+    try {
+      return MediaRecorder.isTypeSupported(c);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function fmt(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function extForVideo(mime: string) {
   if (mime.includes("quicktime")) return "mov";
   if (mime.includes("webm")) return "webm";

@@ -116,6 +116,7 @@ export function CameraCapture({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
@@ -127,9 +128,13 @@ export function CameraCapture({
   const [zoom, setZoom] = useState(1);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const [captureMode, setCaptureMode] = useState<"photo" | "video">("photo");
+  const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
 
   useEffect(() => {
-    if (mode !== "camera") return;
+    if (mode !== "camera" || captureMode !== "photo") return;
     let cancelled = false;
     setStreaming(false);
     // Stop any existing stream before requesting a new one
@@ -176,7 +181,7 @@ export function CameraCapture({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [mode, facing]);
+  }, [mode, facing, captureMode]);
 
   // Apply torch state whenever it changes
   useEffect(() => {

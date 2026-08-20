@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { GuestSession } from "@/lib/wedding-storage";
 import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
@@ -61,6 +62,24 @@ function isDimAmbient() {
   }
 }
 
+const MAX_VIDEO_SECONDS = 60;
+
+function extForVideo(mime: string) {
+  if (mime.includes("quicktime")) return "mov";
+  if (mime.includes("webm")) return "webm";
+  return "mp4";
+}
+
+function readVideoDuration(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("video");
+    el.preload = "metadata";
+    el.onloadedmetadata = () => resolve(el.duration);
+    el.onerror = () => reject(new Error("Could not read video metadata"));
+    el.src = url;
+  });
+}
+
 function QueueBadge() {
   const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false, retrying: false });
   useEffect(() => subscribeQueue(setStatus), []);
@@ -97,6 +116,7 @@ export function CameraCapture({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
@@ -108,9 +128,13 @@ export function CameraCapture({
   const [zoom, setZoom] = useState(1);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const [captureMode, setCaptureMode] = useState<"photo" | "video">("photo");
+  const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
+  const [clipError, setClipError] = useState<string | null>(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
 
   useEffect(() => {
-    if (mode !== "camera") return;
+    if (mode !== "camera" || captureMode !== "photo") return;
     let cancelled = false;
     setStreaming(false);
     // Stop any existing stream before requesting a new one
@@ -157,7 +181,7 @@ export function CameraCapture({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [mode, facing]);
+  }, [mode, facing, captureMode]);
 
   // Apply torch state whenever it changes
   useEffect(() => {
@@ -210,10 +234,10 @@ export function CameraCapture({
   };
 
   useEffect(() => {
-    if (mode === "gallery") {
+    if (mode === "gallery" && captureMode === "photo") {
       fileRef.current?.click();
     }
-  }, [mode]);
+  }, [mode, captureMode]);
 
   const captureAndEnqueue = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
     const size = fitWithinMaxDimension(w, h);
@@ -284,6 +308,58 @@ export function CameraCapture({
     }
   };
 
+  const clearClip = () => {
+    setClip((c) => {
+      if (c) URL.revokeObjectURL(c.url);
+      return null;
+    });
+    setClipError(null);
+    if (videoInputRef.current) videoInputRef.current.value = "";
+  };
+
+  const onVideoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    clearClip();
+    const url = URL.createObjectURL(file);
+    try {
+      const duration = await readVideoDuration(url);
+      if (Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.5) {
+        setClipError("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+        toast.error("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+      }
+      setClip({ file, url, duration: Number.isFinite(duration) ? duration : 0 });
+    } catch {
+      setClip({ file, url, duration: 0 });
+    }
+  };
+
+  const uploadVideo = () => {
+    if (!clip || clipError || uploadingVideo) return;
+    setUploadingVideo(true);
+    try {
+      const mime = clip.file.type || "video/mp4";
+      enqueuePhoto({
+        id: Math.random().toString(36).slice(2, 10),
+        blob: clip.file,
+        guest_id: guest.id,
+        event_id: event.id,
+        media_type: "video",
+        content_type: mime,
+        ext: extForVideo(mime),
+      });
+      toast.success("Video uploaded successfully!");
+      clearClip();
+    } finally {
+      setUploadingVideo(false);
+    }
+  };
+
+  useEffect(() => () => {
+    if (clip) URL.revokeObjectURL(clip.url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="fixed inset-0 bg-black z-50 flex flex-col">
       <QueueBadge />
@@ -300,7 +376,29 @@ export function CameraCapture({
         </div>
       </header>
 
-      {mode === "camera" && (
+      {/* PHOTO / VIDEO mode switcher */}
+      <div className="absolute top-[68px] inset-x-0 z-30 flex justify-center">
+        <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+          {(["photo", "video"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => {
+                if (m === "photo") clearClip();
+                setCaptureMode(m);
+              }}
+              className={`px-4 py-1.5 rounded-full text-[11px] font-body tracking-[0.2em] uppercase active:scale-95 ${
+                captureMode === m
+                  ? "bg-gold-gradient text-primary-foreground"
+                  : "text-gold"
+              }`}
+            >
+              {m === "photo" ? "📸 Photo" : "🎥 Video"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {mode === "camera" && captureMode === "photo" && (
         <div
           className="flex-1 relative flex items-center justify-center touch-none"
           onTouchStart={onTouchStart}
@@ -401,7 +499,75 @@ export function CameraCapture({
         </div>
       )}
 
-      {mode === "gallery" && (
+      {captureMode === "video" && (
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6 pt-28 pb-10">
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/*"
+            {...(mode === "camera" ? { capture: "environment" as const } : {})}
+            className="hidden"
+            onChange={onVideoChosen}
+          />
+
+          {!clip && (
+            <>
+              <button
+                onClick={() => videoInputRef.current?.click()}
+                className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold active:scale-95"
+              >
+                🎥 {mode === "camera" ? "Record Video" : "Choose Video"}
+              </button>
+              <p className="text-white/70 text-xs font-body tracking-wide">
+                Max video length: 1 minute (60s)
+              </p>
+            </>
+          )}
+
+          {clip && (
+            <div className="w-full max-w-sm flex flex-col items-center gap-4">
+              <video
+                src={clip.url}
+                controls
+                playsInline
+                className="w-full rounded-2xl border border-[var(--gold)]/40 bg-black"
+              />
+              {clip.duration > 0 && (
+                <p className="text-white/70 text-xs font-body tracking-wide">
+                  Duration: {clip.duration.toFixed(1)}s
+                </p>
+              )}
+              {clipError && (
+                <p className="text-center text-xs font-body bg-red-600/90 text-white py-2 px-3 rounded-lg">
+                  {clipError}
+                </p>
+              )}
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    clearClip();
+                    videoInputRef.current?.click();
+                  }}
+                  className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
+                >
+                  Retake
+                </button>
+                {!clipError && (
+                  <button
+                    onClick={uploadVideo}
+                    disabled={uploadingVideo}
+                    className="bg-gold-gradient text-primary-foreground font-body tracking-[0.2em] uppercase text-[11px] py-3 px-6 rounded-full shadow-gold active:scale-95 disabled:opacity-50"
+                  >
+                    {uploadingVideo ? "Uploading…" : "Upload Video"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "gallery" && captureMode === "photo" && (
         <div className="flex-1 flex items-center justify-center">
           <input
             ref={fileRef}

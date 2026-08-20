@@ -74,6 +74,7 @@ export type Database = {
           event_id: string
           guest_id: string | null
           id: string
+          media_type: string
           storage_url: string
         }
         Insert: {
@@ -81,6 +82,7 @@ export type Database = {
           event_id: string
           guest_id?: string | null
           id?: string
+          media_type?: string
           storage_url: string
         }
         Update: {
@@ -88,6 +90,7 @@ export type Database = {
           event_id?: string
           guest_id?: string | null
           id?: string
+          media_type?: string
           storage_url?: string
         }
         Relationships: [
@@ -185,7 +188,12 @@ export type Database = {
         Returns: undefined
       }
       upload_photo_secure: {
-        Args: { _event_id: string; _guest_id: string; _storage_url: string }
+        Args: {
+          _event_id: string
+          _guest_id: string
+          _media_type?: string
+          _storage_url: string
+        }
         Returns: string
       }
     }

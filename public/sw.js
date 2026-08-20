@@ -76,7 +76,9 @@ async function parseError(response) {
 async function uploadOne(item) {
   if (!item || !item.id || !item.blob || !item.guest_id || !item.event_id) return;
 
-  const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.jpg`;
+  const ext = item.ext || "jpg";
+  const contentType = item.content_type || "image/jpeg";
+  const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.${ext}`;
   const authHeaders = {
     apikey: publishableKey,
     ...(publishableKey.startsWith("sb_publishable_") || publishableKey.startsWith("sb_secret_")
@@ -87,7 +89,7 @@ async function uploadOne(item) {
     method: "POST",
     headers: {
       ...authHeaders,
-      "Content-Type": "image/jpeg",
+      "Content-Type": contentType,
       "x-upsert": "false",
     },
     body: item.blob,
@@ -107,6 +109,7 @@ async function uploadOne(item) {
       _guest_id: item.guest_id,
       _event_id: item.event_id,
       _storage_url: path,
+      _media_type: item.media_type || "photo",
     }),
   });
 

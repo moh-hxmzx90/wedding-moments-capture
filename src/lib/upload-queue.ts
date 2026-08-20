@@ -7,6 +7,12 @@ export interface QueueItem {
   blob: Blob;
   guest_id: string;
   event_id: string;
+  /** 'photo' (default) or 'video' */
+  media_type?: "photo" | "video";
+  /** MIME type for the storage upload, defaults to image/jpeg */
+  content_type?: string;
+  /** File extension without the dot, defaults to jpg */
+  ext?: string;
 }
 
 export type QueueStatus = {
@@ -185,10 +191,12 @@ function reportUploadFailure(err: unknown, item: QueueItem) {
 }
 
 async function uploadOne(item: QueueItem): Promise<void> {
-  const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.jpg`;
+  const ext = item.ext ?? "jpg";
+  const contentType = item.content_type ?? "image/jpeg";
+  const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.${ext}`;
   const { error: upErr } = await supabase.storage
     .from("wedding-photos")
-    .upload(path, item.blob, { contentType: "image/jpeg", upsert: false });
+    .upload(path, item.blob, { contentType, upsert: false });
   if (upErr) throw upErr;
   // Record metadata through the SECURITY DEFINER RPC — direct writes on
   // public.photos are locked down to admins by RLS.
@@ -196,7 +204,8 @@ async function uploadOne(item: QueueItem): Promise<void> {
     _guest_id: item.guest_id,
     _event_id: item.event_id,
     _storage_url: path,
-  });
+    _media_type: item.media_type ?? "photo",
+  } as never);
   if (rpcErr) throw rpcErr;
 }
 

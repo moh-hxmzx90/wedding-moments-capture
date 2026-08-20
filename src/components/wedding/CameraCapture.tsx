@@ -376,7 +376,29 @@ export function CameraCapture({
         </div>
       </header>
 
-      {mode === "camera" && (
+      {/* PHOTO / VIDEO mode switcher */}
+      <div className="absolute top-[68px] inset-x-0 z-30 flex justify-center">
+        <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+          {(["photo", "video"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => {
+                if (m === "photo") clearClip();
+                setCaptureMode(m);
+              }}
+              className={`px-4 py-1.5 rounded-full text-[11px] font-body tracking-[0.2em] uppercase active:scale-95 ${
+                captureMode === m
+                  ? "bg-gold-gradient text-primary-foreground"
+                  : "text-gold"
+              }`}
+            >
+              {m === "photo" ? "📸 Photo" : "🎥 Video"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {mode === "camera" && captureMode === "photo" && (
         <div
           className="flex-1 relative flex items-center justify-center touch-none"
           onTouchStart={onTouchStart}

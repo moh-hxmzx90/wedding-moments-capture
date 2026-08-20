@@ -499,7 +499,75 @@ export function CameraCapture({
         </div>
       )}
 
-      {mode === "gallery" && (
+      {captureMode === "video" && (
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6 pt-28 pb-10">
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/*"
+            {...(mode === "camera" ? { capture: "environment" as const } : {})}
+            className="hidden"
+            onChange={onVideoChosen}
+          />
+
+          {!clip && (
+            <>
+              <button
+                onClick={() => videoInputRef.current?.click()}
+                className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold active:scale-95"
+              >
+                🎥 {mode === "camera" ? "Record Video" : "Choose Video"}
+              </button>
+              <p className="text-white/70 text-xs font-body tracking-wide">
+                Max video length: 1 minute (60s)
+              </p>
+            </>
+          )}
+
+          {clip && (
+            <div className="w-full max-w-sm flex flex-col items-center gap-4">
+              <video
+                src={clip.url}
+                controls
+                playsInline
+                className="w-full rounded-2xl border border-[var(--gold)]/40 bg-black"
+              />
+              {clip.duration > 0 && (
+                <p className="text-white/70 text-xs font-body tracking-wide">
+                  Duration: {clip.duration.toFixed(1)}s
+                </p>
+              )}
+              {clipError && (
+                <p className="text-center text-xs font-body bg-red-600/90 text-white py-2 px-3 rounded-lg">
+                  {clipError}
+                </p>
+              )}
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    clearClip();
+                    videoInputRef.current?.click();
+                  }}
+                  className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
+                >
+                  Retake
+                </button>
+                {!clipError && (
+                  <button
+                    onClick={uploadVideo}
+                    disabled={uploadingVideo}
+                    className="bg-gold-gradient text-primary-foreground font-body tracking-[0.2em] uppercase text-[11px] py-3 px-6 rounded-full shadow-gold active:scale-95 disabled:opacity-50"
+                  >
+                    {uploadingVideo ? "Uploading…" : "Upload Video"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "gallery" && captureMode === "photo" && (
         <div className="flex-1 flex items-center justify-center">
           <input
             ref={fileRef}

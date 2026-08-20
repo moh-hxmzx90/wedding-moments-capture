@@ -234,10 +234,10 @@ export function CameraCapture({
   };
 
   useEffect(() => {
-    if (mode === "gallery") {
+    if (mode === "gallery" && captureMode === "photo") {
       fileRef.current?.click();
     }
-  }, [mode]);
+  }, [mode, captureMode]);
 
   const captureAndEnqueue = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
     const size = fitWithinMaxDimension(w, h);

@@ -308,6 +308,58 @@ export function CameraCapture({
     }
   };
 
+  const clearClip = () => {
+    setClip((c) => {
+      if (c) URL.revokeObjectURL(c.url);
+      return null;
+    });
+    setClipError(null);
+    if (videoInputRef.current) videoInputRef.current.value = "";
+  };
+
+  const onVideoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    clearClip();
+    const url = URL.createObjectURL(file);
+    try {
+      const duration = await readVideoDuration(url);
+      if (Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.5) {
+        setClipError("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+        toast.error("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+      }
+      setClip({ file, url, duration: Number.isFinite(duration) ? duration : 0 });
+    } catch {
+      setClip({ file, url, duration: 0 });
+    }
+  };
+
+  const uploadVideo = () => {
+    if (!clip || clipError || uploadingVideo) return;
+    setUploadingVideo(true);
+    try {
+      const mime = clip.file.type || "video/mp4";
+      enqueuePhoto({
+        id: Math.random().toString(36).slice(2, 10),
+        blob: clip.file,
+        guest_id: guest.id,
+        event_id: event.id,
+        media_type: "video",
+        content_type: mime,
+        ext: extForVideo(mime),
+      });
+      toast.success("Video uploaded successfully!");
+      clearClip();
+    } finally {
+      setUploadingVideo(false);
+    }
+  };
+
+  useEffect(() => () => {
+    if (clip) URL.revokeObjectURL(clip.url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="fixed inset-0 bg-black z-50 flex flex-col">
       <QueueBadge />

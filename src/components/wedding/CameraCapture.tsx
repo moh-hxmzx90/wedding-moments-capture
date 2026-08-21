@@ -461,29 +461,7 @@ export function CameraCapture({
         </div>
       </header>
 
-      {/* PHOTO / VIDEO mode switcher */}
-      <div className="absolute top-[68px] inset-x-0 z-30 flex justify-center">
-        <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
-          {(["photo", "video"] as const).map((m) => (
-            <button
-              key={m}
-              onClick={() => {
-                if (m === "photo") clearClip();
-                setCaptureMode(m);
-              }}
-              className={`px-4 py-1.5 rounded-full text-[11px] font-body tracking-[0.2em] uppercase active:scale-95 ${
-                captureMode === m
-                  ? "bg-gold-gradient text-primary-foreground"
-                  : "text-gold"
-              }`}
-            >
-              {m === "photo" ? "📸 Photo" : "🎥 Video"}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {mode === "camera" && captureMode === "photo" && (
+      {mode === "camera" && (
         <div
           className="flex-1 relative flex items-center justify-center touch-none"
           onTouchStart={onTouchStart}
@@ -505,8 +483,19 @@ export function CameraCapture({
               <p className="text-white text-center font-body">{error}</p>
             </div>
           )}
+
+          {/* Recording indicator */}
+          {recording && (
+            <div className="absolute top-24 inset-x-0 z-20 flex justify-center">
+              <span className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-body tracking-widest">
+                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                REC {formatDuration(elapsed)} / {formatDuration(MAX_VIDEO_SECONDS)}
+              </span>
+            </div>
+          )}
+
           {/* Floating zoom factor badge */}
-          {zoomCaps && (
+          {zoomCaps && !recording && (
             <span className="absolute top-24 right-4 z-20 px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
               {zoom.toFixed(1)}x
             </span>
@@ -545,6 +534,27 @@ export function CameraCapture({
                 />
               </>
             )}
+
+            {/* Compact PHOTO | VIDEO toggle */}
+            {!recording && (
+              <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+                {(["photo", "video"] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => {
+                      if (m === "photo") clearClip();
+                      setCaptureMode(m);
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-[11px] font-body tracking-[0.2em] uppercase active:scale-95 ${
+                      captureMode === m ? "bg-gold-gradient text-primary-foreground" : "text-gold"
+                    }`}
+                  >
+                    {m === "photo" ? "📸 Photo" : "🎥 Video"}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="w-full grid grid-cols-3 items-center px-5">
               <div className="flex justify-start">
                 {torchSupported && (
@@ -558,64 +568,58 @@ export function CameraCapture({
                 )}
               </div>
               <div className="flex flex-col items-center gap-2">
-                <button
-                  onClick={snap}
-                  disabled={!streaming}
-                  aria-label="Capture photo"
-                  className="h-20 w-20 rounded-full bg-white border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40"
-                >
-                  <span className="block h-full w-full rounded-full border-2 border-transparent" />
-                </button>
+                {captureMode === "photo" ? (
+                  <button
+                    onClick={snap}
+                    disabled={!streaming}
+                    aria-label="Capture photo"
+                    className="h-20 w-20 rounded-full bg-white border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40"
+                  >
+                    <span className="block h-full w-full rounded-full border-2 border-transparent" />
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => (recording ? stopRecording() : startRecording())}
+                    disabled={!streaming}
+                    aria-label={recording ? "Stop recording" : "Start recording"}
+                    className="h-20 w-20 rounded-full bg-black/40 border-4 border-[var(--gold)] shadow-gold active:scale-95 disabled:opacity-40 flex items-center justify-center"
+                  >
+                    <span
+                      className={
+                        recording
+                          ? "block h-7 w-7 rounded-md bg-red-600"
+                          : "block h-14 w-14 rounded-full bg-red-600"
+                      }
+                    />
+                  </button>
+                )}
                 <span className="text-[10px] tracking-[0.25em] uppercase text-white/70 font-body">
-                  Tap to capture
+                  {captureMode === "photo" ? "Tap to capture" : recording ? "Tap to stop" : "Tap to record"}
                 </span>
               </div>
               <div className="flex justify-end">
-                <button
-                  onClick={flipCamera}
-                  aria-label="Flip camera"
-                  className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
-                >
-                  🔄 Flip
-                </button>
+                {!recording && (
+                  <button
+                    onClick={flipCamera}
+                    aria-label="Flip camera"
+                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
+                  >
+                    🔄 Flip
+                  </button>
+                )}
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {captureMode === "video" && (
-        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6 pt-28 pb-10">
-          <input
-            ref={videoInputRef}
-            type="file"
-            accept="video/mp4,video/quicktime,video/*"
-            {...(mode === "camera" ? { capture: "environment" as const } : {})}
-            className="hidden"
-            onChange={onVideoChosen}
-          />
-
-          {!clip && (
-            <>
-              <button
-                onClick={() => videoInputRef.current?.click()}
-                className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold active:scale-95"
-              >
-                🎥 {mode === "camera" ? "Record Video" : "Choose Video"}
-              </button>
-              <p className="text-white/70 text-xs font-body tracking-wide">
-                Max video length: 1 minute (60s)
-              </p>
-            </>
-          )}
-
+          {/* Recorded clip preview overlay */}
           {clip && (
-            <div className="w-full max-w-sm flex flex-col items-center gap-4">
+            <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center gap-4 px-6">
               <video
                 src={clip.url}
                 controls
+                autoPlay
                 playsInline
-                className="w-full rounded-2xl border border-[var(--gold)]/40 bg-black"
+                className="w-full max-w-sm rounded-2xl border border-[var(--gold)]/40 bg-black"
               />
               {clip.duration > 0 && (
                 <p className="text-white/70 text-xs font-body tracking-wide">
@@ -629,10 +633,7 @@ export function CameraCapture({
               )}
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => {
-                    clearClip();
-                    videoInputRef.current?.click();
-                  }}
+                  onClick={clearClip}
                   className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
                 >
                   Retake
@@ -652,8 +653,8 @@ export function CameraCapture({
         </div>
       )}
 
-      {mode === "gallery" && captureMode === "photo" && (
-        <div className="flex-1 flex items-center justify-center">
+      {mode === "gallery" && (
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6">
           <input
             ref={fileRef}
             type="file"
@@ -661,14 +662,81 @@ export function CameraCapture({
             className="hidden"
             onChange={onFileChosen}
           />
-          <button
-            onClick={() => fileRef.current?.click()}
-            className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
-          >
-            Choose Photo
-          </button>
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/*"
+            className="hidden"
+            onChange={onVideoChosen}
+          />
+          <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+            {(["photo", "video"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => {
+                  if (m === "photo") clearClip();
+                  setCaptureMode(m);
+                }}
+                className={`px-4 py-1.5 rounded-full text-[11px] font-body tracking-[0.2em] uppercase active:scale-95 ${
+                  captureMode === m ? "bg-gold-gradient text-primary-foreground" : "text-gold"
+                }`}
+              >
+                {m === "photo" ? "📸 Photo" : "🎥 Video"}
+              </button>
+            ))}
+          </div>
+          {captureMode === "photo" ? (
+            <button
+              onClick={() => fileRef.current?.click()}
+              className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
+            >
+              Choose Photo
+            </button>
+          ) : clip ? (
+            <div className="w-full max-w-sm flex flex-col items-center gap-4">
+              <video
+                src={clip.url}
+                controls
+                playsInline
+                className="w-full rounded-2xl border border-[var(--gold)]/40 bg-black"
+              />
+              {clipError && (
+                <p className="text-center text-xs font-body bg-red-600/90 text-white py-2 px-3 rounded-lg">
+                  {clipError}
+                </p>
+              )}
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    clearClip();
+                    videoInputRef.current?.click();
+                  }}
+                  className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
+                >
+                  Choose Another
+                </button>
+                {!clipError && (
+                  <button
+                    onClick={uploadVideo}
+                    disabled={uploadingVideo}
+                    className="bg-gold-gradient text-primary-foreground font-body tracking-[0.2em] uppercase text-[11px] py-3 px-6 rounded-full shadow-gold active:scale-95 disabled:opacity-50"
+                  >
+                    {uploadingVideo ? "Uploading…" : "Upload Video"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => videoInputRef.current?.click()}
+              className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
+            >
+              🎥 Choose Video
+            </button>
+          )}
         </div>
       )}
+
 
       {flash && (
         <div className="pointer-events-none absolute inset-0 bg-white/80 z-40 animate-fade-up" style={{ animationDuration: "180ms" }} />

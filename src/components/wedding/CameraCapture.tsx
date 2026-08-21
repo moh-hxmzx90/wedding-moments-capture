@@ -489,7 +489,7 @@ export function CameraCapture({
             <div className="absolute top-24 inset-x-0 z-20 flex justify-center">
               <span className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-body tracking-widest">
                 <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                REC {formatDuration(elapsed)} / {formatDuration(MAX_VIDEO_SECONDS)}
+                REC {fmt(elapsed)} / {fmt(MAX_VIDEO_SECONDS)}
               </span>
             </div>
           )}

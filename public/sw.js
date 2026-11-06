@@ -59,6 +59,16 @@ async function idbDelete(id) {
   });
 }
 
+async function idbPut(item) {
+  const db = await openDB();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put(item);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 function encodePath(path) {
   return path.split("/").map(encodeURIComponent).join("/");
 }
@@ -78,13 +88,14 @@ async function uploadOne(item) {
 
   const ext = item.ext || "jpg";
   const contentType = item.content_type || "image/jpeg";
-  const path = `${item.event_id}/${item.guest_id}/${Date.now()}-${item.id}.${ext}`;
+  const path = item.storage_path || `${item.event_id}/${item.guest_id}/${item.id}.${ext}`;
   const authHeaders = {
     apikey: publishableKey,
     ...(publishableKey.startsWith("sb_publishable_") || publishableKey.startsWith("sb_secret_")
       ? {}
       : { Authorization: `Bearer ${publishableKey}` }),
   };
+  if (!item.storage_uploaded) {
   const uploadResponse = await fetch(`${supabaseUrl}/storage/v1/object/${BUCKET}/${encodePath(path)}`, {
     method: "POST",
     headers: {
@@ -96,7 +107,13 @@ async function uploadOne(item) {
   });
 
   if (!uploadResponse.ok) {
-    throw new Error(`Storage ${uploadResponse.status}: ${await parseError(uploadResponse)}`);
+    const msg = await parseError(uploadResponse);
+    const dup = uploadResponse.status === 409 || /exist|duplicate/i.test(msg);
+    if (!dup) throw new Error(`Storage ${uploadResponse.status}: ${msg}`);
+  }
+  item.storage_uploaded = true;
+  item.storage_path = path;
+  await idbPut(item);
   }
 
   const rpcResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/upload_photo_secure`, {
@@ -127,7 +144,8 @@ async function flushQueue({ allowWhenVisible = false } = {}) {
 
   flushing = true;
   try {
-    const items = await idbGetAll();
+    const items = (await idbGetAll()).sort((a, b) =>
+      ((a.media_type === "video") - (b.media_type === "video")) || ((a.created_at || 0) - (b.created_at || 0)));
     for (const item of items) {
       try {
         await uploadOne(item);

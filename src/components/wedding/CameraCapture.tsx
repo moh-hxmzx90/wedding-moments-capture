@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { GuestSession } from "@/lib/wedding-storage";
 import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
 import wmAshu from "@/assets/watermark-ashu-shayma.png";
 import wmJoint from "@/assets/watermark-joint.png";
-import { enqueuePhoto, resumeQueue, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
+import { enqueuePhoto, newQueueId, resumeQueue, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
 
 function watermarkFor(couple: EventRow["couple_association"]) {
   if (couple === "sohail_bushra") return wmSohail;
@@ -18,6 +18,17 @@ function stampTextFor(event: EventRow) {
   if (fromDb) return fromDb;
   if (event.couple_association === "ashu_shayma") return "#SabirWedsSheima";
   return "#SohailWedsBushra";
+}
+
+const wmCache = new Map<string, Promise<HTMLImageElement>>();
+function loadWatermark(src: string) {
+  let p = wmCache.get(src);
+  if (!p) {
+    p = loadImage(src);
+    wmCache.set(src, p);
+    p.catch(() => wmCache.delete(src));
+  }
+  return p;
 }
 
 async function loadImage(src: string): Promise<HTMLImageElement> {
@@ -65,12 +76,7 @@ function isDimAmbient() {
 const MAX_VIDEO_SECONDS = 60;
 
 function pickRecorderMime(): string | undefined {
-  const candidates = [
-    "video/mp4",
-    "video/webm;codecs=vp9,opus",
-    "video/webm;codecs=vp8,opus",
-    "video/webm",
-  ];
+  const candidates = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
   if (typeof MediaRecorder === "undefined") return undefined;
   return candidates.find((c) => {
     try {
@@ -106,7 +112,7 @@ function QueueBadge() {
   const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false, retrying: false });
   useEffect(() => subscribeQueue(setStatus), []);
   if (status.count === 0) return null;
-  const base = "absolute top-4 right-4 z-30 px-3 py-2 rounded-full text-xs font-body tracking-wide backdrop-blur-md border shadow-lg";
+  const base = "absolute top-20 right-4 z-30 px-3 py-2 rounded-full text-xs font-body tracking-wide border shadow-lg";
   const onTap = () => resumeQueue();
   if (status.offline) {
     return (
@@ -115,15 +121,41 @@ function QueueBadge() {
       </button>
     );
   }
-  const label = status.retrying
-    ? `Retrying upload… ${status.count} pending`
-    : `Syncing ${status.count} photo${status.count === 1 ? "" : "s"}…`;
+  const label = status.retrying ? `☁️ ${status.count} retrying…` : `☁️ ${status.count} sending…`;
   return (
-    <button onClick={onTap} className={`${base} bg-black/60 border-[var(--gold)]/50 text-gold`}>
-      {label} ⏳
+    <button onClick={onTap} className={`${base} bg-black/70 border-[var(--gold)]/50 text-gold`}>
+      {label}
     </button>
   );
 }
+
+/** Isolated REC timer: updates its own DOM text via ref, never re-renders the parent. */
+const RecTimer = memo(function RecTimer({ onLimit }: { onLimit: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const limitRef = useRef(onLimit);
+  limitRef.current = onLimit;
+  useEffect(() => {
+    const started = performance.now();
+    let fired = false;
+    const id = window.setInterval(() => {
+      const secs = (performance.now() - started) / 1000;
+      if (ref.current) ref.current.textContent = `REC ${fmt(secs)} / ${fmt(MAX_VIDEO_SECONDS)}`;
+      if (secs >= MAX_VIDEO_SECONDS && !fired) {
+        fired = true;
+        limitRef.current();
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <div className="absolute top-24 inset-x-0 z-20 flex justify-center pointer-events-none">
+      <span className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-body tracking-widest">
+        <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+        <span ref={ref}>REC 00:00 / {fmt(MAX_VIDEO_SECONDS)}</span>
+      </span>
+    </div>
+  );
+});
 
 export function CameraCapture({
   guest,
@@ -141,23 +173,23 @@ export function CameraCapture({
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [flash, setFlash] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const flashRef = useRef<HTMLDivElement>(null);
+  const zoomBadgeRef = useRef<HTMLSpanElement>(null);
+  const zoomLiveRef = useRef(1);
+  const zoomRafRef = useRef<number | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [torchMode, setTorchMode] = useState<"off" | "on" | "auto">("off");
   const [torchSupported, setTorchSupported] = useState(false);
-  const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number } | null>(null);
+  const [zoomCaps, setZoomCaps] = useState<{ min: number; max: number; step: number; digital: boolean } | null>(null);
   const [zoom, setZoom] = useState(1);
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const [captureMode, setCaptureMode] = useState<"photo" | "video">("photo");
   const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
   const [clipError, setClipError] = useState<string | null>(null);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const [recording, setRecording] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     if (mode !== "camera") return;
@@ -171,8 +203,9 @@ export function CameraCapture({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: facing },
-            width: { ideal: 1920 },
-            height: { ideal: 1920 },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30, max: 30 },
           },
           audio: captureMode === "video",
         });
@@ -192,10 +225,11 @@ export function CameraCapture({
         if (!caps.torch) setTorchMode("off");
         if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > caps.zoom.min) {
           const min = caps.zoom.min ?? 1;
-          setZoomCaps({ min, max: caps.zoom.max, step: caps.zoom.step || 0.1 });
+          setZoomCaps({ min, max: caps.zoom.max, step: caps.zoom.step || 0.1, digital: false });
           setZoom(min);
         } else {
-          setZoomCaps(null);
+          // CSS digital-zoom fallback (also applied to the captured frame).
+          setZoomCaps({ min: 1, max: 5, step: 0.1, digital: true });
           setZoom(1);
         }
       } catch (err: any) {
@@ -219,14 +253,27 @@ export function CameraCapture({
     });
   }, [torchMode, torchSupported, streaming]);
 
-  // Apply zoom whenever it changes
-  useEffect(() => {
-    const track = streamRef.current?.getVideoTracks?.()[0];
-    if (!track || !zoomCaps) return;
-    (track.applyConstraints as any)({ advanced: [{ zoom }] }).catch(() => {
-      // Ignore unsupported zoom values silently
+  // Apply zoom imperatively (no React re-render per pinch frame), batched in rAF.
+  const applyZoomNow = (z: number) => {
+    zoomLiveRef.current = z;
+    if (zoomRafRef.current != null) return;
+    zoomRafRef.current = requestAnimationFrame(() => {
+      zoomRafRef.current = null;
+      const value = zoomLiveRef.current;
+      if (zoomBadgeRef.current) zoomBadgeRef.current.textContent = `${value.toFixed(1)}x`;
+      const v = videoRef.current;
+      if (zoomCaps?.digital) {
+        if (v) v.style.transform = `scale3d(${facing === "user" ? -value : value}, ${value}, 1)`;
+      } else {
+        const track = streamRef.current?.getVideoTracks?.()[0];
+        (track?.applyConstraints as any)?.call(track, { advanced: [{ zoom: value }] }).catch(() => {});
+      }
     });
-  }, [zoom, zoomCaps, streaming]);
+  };
+  useEffect(() => {
+    if (zoomCaps) applyZoomNow(zoom);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom, zoomCaps, streaming, facing]);
 
   const clampZoom = (v: number) => {
     if (!zoomCaps) return 1;
@@ -236,16 +283,17 @@ export function CameraCapture({
   const onTouchStart = (e: React.TouchEvent) => {
     if (!zoomCaps || e.touches.length !== 2) return;
     const [a, b] = [e.touches[0], e.touches[1]];
-    pinchRef.current = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom };
+    pinchRef.current = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom: zoomLiveRef.current };
   };
   const onTouchMove = (e: React.TouchEvent) => {
     if (!zoomCaps || e.touches.length !== 2 || !pinchRef.current) return;
     const [a, b] = [e.touches[0], e.touches[1]];
     const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     const ratio = dist / (pinchRef.current.dist || 1);
-    setZoom(clampZoom(pinchRef.current.zoom * ratio));
+    applyZoomNow(clampZoom(pinchRef.current.zoom * ratio));
   };
   const onTouchEnd = () => {
+    if (pinchRef.current) setZoom(zoomLiveRef.current); // commit once at gesture end
     pinchRef.current = null;
   };
 
@@ -265,14 +313,28 @@ export function CameraCapture({
     }
   }, [mode, captureMode]);
 
-  const captureAndEnqueue = async (source: HTMLImageElement | HTMLVideoElement, w: number, h: number) => {
-    const size = fitWithinMaxDimension(w, h);
+  // Warm the watermark cache as soon as the camera opens.
+  useEffect(() => {
+    void loadWatermark(watermarkFor(event.couple_association)).catch(() => {});
+  }, [event.couple_association]);
+
+  const captureAndEnqueue = async (
+    source: HTMLImageElement | HTMLVideoElement,
+    w: number,
+    h: number,
+    opts: { digitalZoom?: number; fast?: boolean } = {},
+  ) => {
+    const dz = Math.max(1, opts.digitalZoom ?? 1);
+    const sw = w / dz;
+    const sh = h / dz;
+    const size = fitWithinMaxDimension(sw, sh);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(source, 0, 0, size.width, size.height);
-    const wm = await loadImage(watermarkFor(event.couple_association));
+    // Synchronously grab the frame first so the shot matches the tap instant.
+    ctx.drawImage(source, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, size.width, size.height);
+    const wm = await loadWatermark(watermarkFor(event.couple_association));
     const wmW = Math.round(Math.min(size.width, size.height) * 0.22);
     const wmH = Math.round((wm.height / wm.width) * wmW);
     const pad = Math.round(wmW * 0.15);
@@ -293,28 +355,38 @@ export function CameraCapture({
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
     }
-    const blob = await compressToTarget(canvas, 900 * 1024);
-    enqueuePhoto({
-      id: Math.random().toString(36).slice(2, 10),
+    const blob = opts.fast
+      ? await new Promise<Blob>((res, rej) =>
+          canvas.toBlob((b) => (b ? res(b) : rej(new Error("Could not encode image"))), "image/jpeg", 0.72),
+        )
+      : await compressToTarget(canvas, 900 * 1024);
+    await enqueuePhoto({
+      id: newQueueId(),
       blob,
       guest_id: guest.id,
       event_id: event.id,
     });
   };
 
-  const snap = async () => {
-    if (!videoRef.current || !streaming || busy) return;
+  const fireFlash = () => {
+    const el = flashRef.current;
+    if (!el) return;
+    el.style.transition = "none";
+    el.style.opacity = "0.8";
+    requestAnimationFrame(() => {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    });
+  };
+
+  const snap = () => {
     const v = videoRef.current;
-    setBusy(true);
-    setFlash(true);
-    setTimeout(() => setFlash(false), 180);
-    try {
-      await captureAndEnqueue(v, v.videoWidth, v.videoHeight);
-    } catch (err: any) {
-      setError(err?.message ?? "Capture failed.");
-    } finally {
-      setTimeout(() => setBusy(false), 100);
-    }
+    if (!v || !streaming) return;
+    fireFlash();
+    const dz = zoomCaps?.digital ? zoomLiveRef.current : 1;
+    captureAndEnqueue(v, v.videoWidth, v.videoHeight, { digitalZoom: dz, fast: true }).catch((err: any) =>
+      toast.error(err?.message ?? "Capture failed."),
+    );
   };
 
   const onFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -327,8 +399,8 @@ export function CameraCapture({
     try {
       const img = await loadImage(url);
       await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
-      setFlash(true);
-      setTimeout(() => setFlash(false), 180);
+      fireFlash();
+      toast.success("Photo queued for upload");
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -355,7 +427,10 @@ export function CameraCapture({
     const mimeType = pickRecorderMime();
     let rec: MediaRecorder;
     try {
-      rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      rec = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 1_500_000,
+      });
     } catch {
       toast.error("Video recording is not supported on this browser.");
       return;
@@ -368,33 +443,18 @@ export function CameraCapture({
       const type = rec.mimeType || mimeType || "video/mp4";
       const blob = new Blob(chunksRef.current, { type });
       chunksRef.current = [];
-      const ext = extForVideo(type);
-      const file = new File([blob], `clip-${Date.now()}.${ext}`, { type });
-      const url = URL.createObjectURL(blob);
-      setClip({ file, url, duration: 0 });
-      readVideoDuration(url)
-        .then((d) => setClip((c) => (c ? { ...c, duration: Number.isFinite(d) ? d : 0 } : c)))
-        .catch(() => {});
       setRecording(false);
+      if (blob.size > 0) {
+        // Zero-friction: persist + upload immediately, stay in the viewfinder.
+        void enqueueVideo(blob, type);
+      }
       recorderRef.current = null;
     };
     recorderRef.current = rec;
-    setElapsed(0);
     setRecording(true);
     rec.start();
   };
 
-  // Recording timer + hard 60s stop
-  useEffect(() => {
-    if (!recording) return;
-    const started = Date.now();
-    const id = window.setInterval(() => {
-      const secs = (Date.now() - started) / 1000;
-      setElapsed(secs);
-      if (secs >= MAX_VIDEO_SECONDS) stopRecording();
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [recording]);
 
   // Stop any active recording when leaving video mode
   useEffect(() => {
@@ -413,32 +473,45 @@ export function CameraCapture({
         setClipError("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
         toast.error("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
       }
-      setClip({ file, url, duration: Number.isFinite(duration) ? duration : 0 });
+      else await enqueueVideo(file, file.type || "video/mp4");
     } catch {
-      setClip({ file, url, duration: 0 });
+      await enqueueVideo(file, file.type || "video/mp4");
+    } finally {
+      URL.revokeObjectURL(url);
+      if (videoInputRef.current) videoInputRef.current.value = "";
     }
   };
 
-  const uploadVideo = () => {
-    if (!clip || clipError || uploadingVideo) return;
-    setUploadingVideo(true);
-    try {
-      const mime = clip.file.type || "video/mp4";
-      enqueuePhoto({
-        id: Math.random().toString(36).slice(2, 10),
-        blob: clip.file,
-        guest_id: guest.id,
-        event_id: event.id,
-        media_type: "video",
-        content_type: mime,
-        ext: extForVideo(mime),
-      });
-      toast.success("Video uploaded successfully!");
-      clearClip();
-    } finally {
-      setUploadingVideo(false);
-    }
-  };
+  async function enqueueVideo(blob: Blob, mime: string) {
+    await enqueuePhoto({
+      id: newQueueId(),
+      blob,
+      guest_id: guest.id,
+      event_id: event.id,
+      media_type: "video",
+      content_type: mime,
+      ext: extForVideo(mime),
+    });
+    toast.success("🎥 Video saved — sending in background");
+  }
+
+  // Keep the screen awake while the camera is open.
+  useEffect(() => {
+    let lock: any = null;
+    const nav = navigator as any;
+    const acquire = async () => {
+      try {
+        if (nav.wakeLock && document.visibilityState === "visible") lock = await nav.wakeLock.request("screen");
+      } catch { /* unsupported */ }
+    };
+    const onVis = () => { if (document.visibilityState === "visible") void acquire(); };
+    void acquire();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      lock?.release?.().catch?.(() => {});
+    };
+  }, []);
 
   useEffect(() => () => {
     if (clip) URL.revokeObjectURL(clip.url);
@@ -473,7 +546,8 @@ export function CameraCapture({
             ref={videoRef}
             playsInline
             muted
-            className={`w-full h-full object-cover ${facing === "user" ? "scale-x-[-1]" : ""}`}
+            className="w-full h-full object-cover"
+            style={{ transform: facing === "user" ? "scale3d(-1, 1, 1)" : undefined, willChange: "transform" }}
           />
           {!streaming && !error && (
             <p className="absolute text-white/70 font-body">Preparing camera…</p>
@@ -485,18 +559,11 @@ export function CameraCapture({
           )}
 
           {/* Recording indicator */}
-          {recording && (
-            <div className="absolute top-24 inset-x-0 z-20 flex justify-center">
-              <span className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-body tracking-widest">
-                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                REC {fmt(elapsed)} / {fmt(MAX_VIDEO_SECONDS)}
-              </span>
-            </div>
-          )}
+          {recording && <RecTimer onLimit={stopRecording} />}
 
           {/* Floating zoom factor badge */}
           {zoomCaps && !recording && (
-            <span className="absolute top-24 right-4 z-20 px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
+            <span ref={zoomBadgeRef} className="absolute top-32 right-4 z-20 px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
               {zoom.toFixed(1)}x
             </span>
           )}
@@ -512,7 +579,7 @@ export function CameraCapture({
                       <button
                         key={p}
                         onClick={() => setZoom(clampZoom(p))}
-                        className={`h-9 w-9 rounded-full border text-[11px] font-body backdrop-blur-md active:scale-95 ${
+                        className={`h-9 w-9 rounded-full border text-[11px] font-body active:scale-95 ${
                           Math.abs(zoom - p) < 0.05
                             ? "bg-gold-gradient text-primary-foreground border-transparent"
                             : "bg-black/60 border-[var(--gold)]/50 text-gold"
@@ -537,7 +604,7 @@ export function CameraCapture({
 
             {/* Compact PHOTO | VIDEO toggle */}
             {!recording && (
-              <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+              <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 p-1">
                 {(["photo", "video"] as const).map((m) => (
                   <button
                     key={m}
@@ -561,7 +628,7 @@ export function CameraCapture({
                   <button
                     onClick={cycleTorch}
                     aria-label={`Flash ${torchMode}`}
-                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
+                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
                   >
                     ⚡ {torchMode}
                   </button>
@@ -602,7 +669,7 @@ export function CameraCapture({
                   <button
                     onClick={flipCamera}
                     aria-label="Flip camera"
-                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold backdrop-blur-md text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
+                    className="px-4 py-2 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.15em] uppercase active:scale-95"
                   >
                     🔄 Flip
                   </button>
@@ -611,45 +678,6 @@ export function CameraCapture({
             </div>
           </div>
 
-          {/* Recorded clip preview overlay */}
-          {clip && (
-            <div className="absolute inset-0 z-30 bg-black/90 flex flex-col items-center justify-center gap-4 px-6">
-              <video
-                src={clip.url}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-w-sm rounded-2xl border border-[var(--gold)]/40 bg-black"
-              />
-              {clip.duration > 0 && (
-                <p className="text-white/70 text-xs font-body tracking-wide">
-                  Duration: {clip.duration.toFixed(1)}s
-                </p>
-              )}
-              {clipError && (
-                <p className="text-center text-xs font-body bg-red-600/90 text-white py-2 px-3 rounded-lg">
-                  {clipError}
-                </p>
-              )}
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={clearClip}
-                  className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
-                >
-                  Retake
-                </button>
-                {!clipError && (
-                  <button
-                    onClick={uploadVideo}
-                    disabled={uploadingVideo}
-                    className="bg-gold-gradient text-primary-foreground font-body tracking-[0.2em] uppercase text-[11px] py-3 px-6 rounded-full shadow-gold active:scale-95 disabled:opacity-50"
-                  >
-                    {uploadingVideo ? "Uploading…" : "Upload Video"}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -669,7 +697,7 @@ export function CameraCapture({
             className="hidden"
             onChange={onVideoChosen}
           />
-          <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 backdrop-blur-md p-1">
+          <div className="flex items-center gap-1 rounded-full bg-black/60 border border-[var(--gold)]/50 p-1">
             {(["photo", "video"] as const).map((m) => (
               <button
                 key={m}
@@ -692,40 +720,6 @@ export function CameraCapture({
             >
               Choose Photo
             </button>
-          ) : clip ? (
-            <div className="w-full max-w-sm flex flex-col items-center gap-4">
-              <video
-                src={clip.url}
-                controls
-                playsInline
-                className="w-full rounded-2xl border border-[var(--gold)]/40 bg-black"
-              />
-              {clipError && (
-                <p className="text-center text-xs font-body bg-red-600/90 text-white py-2 px-3 rounded-lg">
-                  {clipError}
-                </p>
-              )}
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => {
-                    clearClip();
-                    videoInputRef.current?.click();
-                  }}
-                  className="px-5 py-3 rounded-full border border-[var(--gold)]/50 text-gold text-[11px] font-body tracking-[0.2em] uppercase active:scale-95"
-                >
-                  Choose Another
-                </button>
-                {!clipError && (
-                  <button
-                    onClick={uploadVideo}
-                    disabled={uploadingVideo}
-                    className="bg-gold-gradient text-primary-foreground font-body tracking-[0.2em] uppercase text-[11px] py-3 px-6 rounded-full shadow-gold active:scale-95 disabled:opacity-50"
-                  >
-                    {uploadingVideo ? "Uploading…" : "Upload Video"}
-                  </button>
-                )}
-              </div>
-            </div>
           ) : (
             <button
               onClick={() => videoInputRef.current?.click()}
@@ -738,9 +732,7 @@ export function CameraCapture({
       )}
 
 
-      {flash && (
-        <div className="pointer-events-none absolute inset-0 bg-white/80 z-40 animate-fade-up" style={{ animationDuration: "180ms" }} />
-      )}
+      <div ref={flashRef} className="pointer-events-none absolute inset-0 bg-white z-40" style={{ opacity: 0 }} />
       {error && (
         <div className="absolute bottom-32 inset-x-6 z-30 bg-red-600/90 text-white text-center py-2 rounded-lg text-xs font-body">
           {error}

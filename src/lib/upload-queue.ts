@@ -271,6 +271,14 @@ async function checkOnline(): Promise<boolean> {
   }
 }
 
+let wakeSleep: (() => void) | null = null;
+/** Interrupt any backoff sleep and drain immediately. */
+function kick() {
+  retryAttempt = 0;
+  wakeSleep?.();
+  void processLoop();
+}
+
 async function processLoop() {
   if (processing) return;
   processing = true;
@@ -297,7 +305,11 @@ async function processLoop() {
         void requestBackgroundSync();
         const wait = nextBackoffMs(retryAttempt);
         retryAttempt = Math.min(retryAttempt + 1, 10);
-        await new Promise((r) => setTimeout(r, wait));
+        await new Promise<void>((r) => {
+          wakeSleep = r;
+          setTimeout(r, wait);
+        });
+        wakeSleep = null;
       }
     }
     offline = false;
@@ -327,7 +339,7 @@ if (typeof window !== "undefined") {
     offline = false;
     retryAttempt = 0;
     emit();
-    void processLoop();
+    kick();
   });
   window.addEventListener("offline", () => {
     offline = true;
@@ -337,12 +349,12 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       retryAttempt = 0;
-      void processLoop();
+      kick();
     }
   });
   window.addEventListener("focus", () => {
     retryAttempt = 0;
-    void processLoop();
+    kick();
   });
 }
 
@@ -381,10 +393,10 @@ if (typeof window !== "undefined") {
 
 export function resumeQueue() {
   retryAttempt = 0;
-  void processLoop();
+  kick();
 }
 
 export function processUploadQueue() {
   retryAttempt = 0;
-  void processLoop();
+  kick();
 }

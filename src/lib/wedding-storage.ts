@@ -5,24 +5,28 @@ export interface GuestSession {
   name: string;
   mobile: string;
   attending_for?: CoupleChoice;
+  attending_confirmed?: boolean;
 }
 
 const KEY = "wedding_guest_session_v1";
+let memoryGuest: GuestSession | null = null;
 
 export function loadGuest(): GuestSession | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as GuestSession) : null;
+    return raw ? (JSON.parse(raw) as GuestSession) : memoryGuest;
   } catch {
-    return null;
+    return memoryGuest;
   }
 }
 
 export function saveGuest(g: GuestSession) {
-  localStorage.setItem(KEY, JSON.stringify(g));
+  memoryGuest = g;
+  try { localStorage.setItem(KEY, JSON.stringify(g)); } catch { /* private mode */ }
 }
 
 export function clearGuest() {
-  localStorage.removeItem(KEY);
+  memoryGuest = null;
+  try { localStorage.removeItem(KEY); } catch { /* private mode */ }
 }

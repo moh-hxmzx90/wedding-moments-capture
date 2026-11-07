@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { saveGuest, type CoupleChoice, type GuestSession } from "@/lib/wedding-storage";
 import { normalizeMobile, isValidE164 } from "@/lib/phone";
@@ -8,10 +9,11 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
   const [mobile, setMobile] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !mobile.trim()) return;
+    if (busy.current || !name.trim() || !mobile.trim()) return;
     setLoading(true);
     setError(null);
     const trimmedName = name.trim();
@@ -24,6 +26,7 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     const toChoice = (v: string | null | undefined): CoupleChoice | undefined =>
       v === "sohail_bushra" || v === "ashu_shayma" || v === "both" ? v : undefined;
     try {
+      busy.current = true;
       // Secure RPC: returns existing guest by mobile, or inserts a new one.
       // Direct read/write on `guests` is no longer permitted by RLS.
       const { data, error } = await supabase.rpc("register_or_fetch_guest", {
@@ -46,6 +49,7 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     } catch (err: any) {
       setError(err.message ?? "Could not sign you in.");
     } finally {
+      busy.current = false;
       setLoading(false);
     }
   };
@@ -96,13 +100,13 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
 
           {error && <p className="text-destructive text-sm font-body">{error}</p>}
 
-          <button
+          <Button
             type="submit"
             disabled={loading}
             className="w-full bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 rounded-full shadow-gold hover:brightness-110 active:scale-[0.98] transition disabled:opacity-60 mt-6"
           >
             {loading ? "Entering…" : "Enter Celebration"}
-          </button>
+          </Button>
         </form>
       </div>
     </div>

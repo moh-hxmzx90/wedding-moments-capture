@@ -365,7 +365,11 @@ if (typeof window !== "undefined") {
   void hydrate();
   navigator.serviceWorker?.addEventListener("message", (event) => {
     if (event.data?.type === "wedding-upload-queue:item-uploaded" && event.data.itemId) {
-      removeQueuedItem(event.data.itemId);
+      if (event.data.retained) {
+        const index = queue.findIndex(q => q.id === event.data.itemId);
+        if (index >= 0) queue.splice(index, 1);
+        emit();
+      } else removeQueuedItem(event.data.itemId);
     }
     if (event.data?.type === "wedding-upload-queue:error") {
       if (event.data.message && Date.now() - lastDiagnosticAt > DIAGNOSTIC_TOAST_MS) {

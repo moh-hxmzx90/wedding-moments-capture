@@ -6,6 +6,10 @@ import wmSohail from "@/assets/watermark-sohail-bushra.png";
 import wmAshu from "@/assets/watermark-ashu-shayma.png";
 import wmJoint from "@/assets/watermark-joint.png";
 import { enqueuePhoto, newQueueId, resumeQueue, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
+import { claimGalleryFile, finishGalleryFile } from "@/lib/upload-queue";
+import { useCeremonies } from "@/lib/use-ceremonies";
+import { galleryFileError, galleryFingerprint, MAX_VIDEO_SECONDS } from "@/lib/wedding-resilience";
+import { Button } from "@/components/ui/button";
 
 function watermarkFor(couple: EventRow["couple_association"]) {
   if (couple === "sohail_bushra") return wmSohail;
@@ -50,7 +54,8 @@ async function compressToTarget(canvas: HTMLCanvasElement, targetBytes: number):
     if (blob.size <= targetBytes || quality <= 0.62) break;
     quality -= 0.04;
   }
-  return blob!;
+  if (!blob) throw new Error("Could not encode image");
+  return blob;
 }
 
 function fitWithinMaxDimension(width: number, height: number, maxDimension = 1920) {
@@ -72,8 +77,6 @@ function isDimAmbient() {
     return false;
   }
 }
-
-const MAX_VIDEO_SECONDS = 60;
 
 function pickRecorderMime(): string | undefined {
   const candidates = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
@@ -101,9 +104,11 @@ function extForVideo(mime: string) {
 function readVideoDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const el = document.createElement("video");
+    const cleanup = () => { clearTimeout(timeout); el.onloadedmetadata = null; el.onerror = null; el.removeAttribute("src"); el.load(); };
+    const timeout = setTimeout(() => { cleanup(); reject(new Error("Could not read video metadata")); }, 10_000);
     el.preload = "metadata";
-    el.onloadedmetadata = () => resolve(el.duration);
-    el.onerror = () => reject(new Error("Could not read video metadata"));
+    el.onloadedmetadata = () => { const duration = el.duration; cleanup(); resolve(duration); };
+    el.onerror = () => { cleanup(); reject(new Error("Could not read video metadata")); };
     el.src = url;
   });
 }
@@ -185,22 +190,27 @@ export function CameraCapture({
   const streamRef = useRef<MediaStream | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const [captureMode, setCaptureMode] = useState<"photo" | "video">("photo");
-  const [clip, setClip] = useState<{ file: File; url: string; duration: number } | null>(null);
-  const [clipError, setClipError] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
   const [recording, setRecording] = useState(false);
+  const [revival, setRevival] = useState(0);
+  const recordLimitRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savingRef = useRef<Promise<void>>(Promise.resolve());
+  const encodingRef = useRef(0);
+  const lastSnapRef = useRef(0);
+  const closingRef = useRef(false);
+  const { events: liveEvents, verified: liveStatusVerified } = useCeremonies(guest.attending_for);
 
   useEffect(() => {
     if (mode !== "camera") return;
     let cancelled = false;
     setStreaming(false);
+    setError(null);
     // Stop any existing stream before requesting a new one
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const constraints: MediaStreamConstraints = {
           video: {
             facingMode: { ideal: facing },
             width: { ideal: 1280 },
@@ -208,16 +218,32 @@ export function CameraCapture({
             frameRate: { ideal: 30, max: 30 },
           },
           audio: captureMode === "video",
-        });
+        };
+        let stream: MediaStream;
+        try { stream = await navigator.mediaDevices.getUserMedia(constraints); }
+        catch (err) {
+          const name = err instanceof DOMException ? err.name : "";
+          if (captureMode === "video" && (name === "NotAllowedError" || name === "NotFoundError")) {
+            stream = await navigator.mediaDevices.getUserMedia({ ...constraints, audio: false });
+            if (!cancelled) toast("🔇 Mic unavailable — recording video without audio");
+          } else if (name === "NotReadableError" || name === "AbortError") {
+            await new Promise(r => setTimeout(r, 500));
+            if (cancelled) return;
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+          } else throw err;
+        }
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         streamRef.current = stream;
         if (videoRef.current) {
+          videoRef.current.playsInline = true;
+          videoRef.current.muted = true;
+          videoRef.current.autoplay = true;
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
-          setStreaming(true);
+          if (!cancelled) setStreaming(true);
         }
         const track = stream.getVideoTracks()[0];
         const caps: any = track?.getCapabilities?.() ?? {};
@@ -233,15 +259,19 @@ export function CameraCapture({
           setZoom(1);
         }
       } catch (err: any) {
+        streamRef.current?.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
         if (!cancelled) setError(err?.message ?? "Camera access denied. Please allow camera in Safari settings.");
       }
     })();
     return () => {
       cancelled = true;
+      const rec = recorderRef.current;
+      if (rec && rec.state !== "inactive") { try { rec.requestData(); rec.stop(); } catch { /* already stopping */ } }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [mode, facing, captureMode]);
+  }, [mode, facing, captureMode, revival]);
 
   // Apply torch state whenever it changes
   useEffect(() => {
@@ -307,12 +337,6 @@ export function CameraCapture({
     setFacing((f) => (f === "environment" ? "user" : "environment"));
   };
 
-  useEffect(() => {
-    if (mode === "gallery" && captureMode === "photo") {
-      fileRef.current?.click();
-    }
-  }, [mode, captureMode]);
-
   // Warm the watermark cache as soon as the camera opens.
   useEffect(() => {
     void loadWatermark(watermarkFor(event.couple_association)).catch(() => {});
@@ -322,7 +346,7 @@ export function CameraCapture({
     source: HTMLImageElement | HTMLVideoElement,
     w: number,
     h: number,
-    opts: { digitalZoom?: number; fast?: boolean } = {},
+    opts: { digitalZoom?: number; fast?: boolean; fingerprint?: string } = {},
   ) => {
     const dz = Math.max(1, opts.digitalZoom ?? 1);
     const sw = w / dz;
@@ -331,7 +355,9 @@ export function CameraCapture({
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || w <= 0 || h <= 0) throw new Error("Camera is still waking up. Please try again.");
+    try {
     // Synchronously grab the frame first so the shot matches the tap instant.
     ctx.drawImage(source, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, size.width, size.height);
     const wm = await loadWatermark(watermarkFor(event.couple_association));
@@ -365,7 +391,9 @@ export function CameraCapture({
       blob,
       guest_id: guest.id,
       event_id: event.id,
+      fingerprint: opts.fingerprint,
     });
+    } finally { canvas.width = 0; canvas.height = 0; }
   };
 
   const fireFlash = () => {
@@ -381,48 +409,72 @@ export function CameraCapture({
 
   const snap = () => {
     const v = videoRef.current;
-    if (!v || !streaming) return;
+    if (!v || !streaming || closingRef.current) return;
+    if (performance.now() - lastSnapRef.current < 180) return;
+    if (encodingRef.current >= 3) { toast("Saving your photos — try again in a moment."); return; }
+    lastSnapRef.current = performance.now();
+    encodingRef.current++;
     fireFlash();
     const dz = zoomCaps?.digital ? zoomLiveRef.current : 1;
-    captureAndEnqueue(v, v.videoWidth, v.videoHeight, { digitalZoom: dz, fast: true }).catch((err: any) =>
+    const task = captureAndEnqueue(v, v.videoWidth, v.videoHeight, { digitalZoom: dz, fast: true }).catch((err: any) =>
       toast.error(err?.message ?? "Capture failed."),
-    );
+    ).finally(() => { encodingRef.current--; });
+    savingRef.current = Promise.all([savingRef.current, task]).then(() => {});
   };
 
   const onFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) {
-      onDone();
       return;
     }
-    const url = URL.createObjectURL(file);
+    const guard = galleryFileError(file.size);
+    if (guard) { toast.error(guard); e.target.value = ""; return; }
+    const fingerprint = galleryFingerprint(event.id, file);
+    if (!await claimGalleryFile(fingerprint)) { toast("This photo has already been selected for this ceremony."); e.target.value = ""; return; }
+    let url: string | undefined;
+    let success = false;
     try {
-      const img = await loadImage(url);
-      await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
+      // Materialize cloud-backed selections before conversion or queuing.
+      let blob = new Blob([await file.arrayBuffer()], { type: file.type });
+      url = URL.createObjectURL(blob);
+      let img: HTMLImageElement;
+      try { img = await loadImage(url); }
+      catch (err) {
+        if (!/\.hei[cf]$/i.test(file.name) && !/image\/hei[cf]/i.test(file.type)) throw err;
+        URL.revokeObjectURL(url);
+        const { default: heic2any } = await import("heic2any");
+        const converted = await heic2any({ blob, toType: "image/jpeg", quality: 0.80 });
+        blob = Array.isArray(converted) ? converted[0] : converted;
+        url = URL.createObjectURL(blob);
+        img = await loadImage(url);
+      }
+      await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight, { fingerprint });
+      success = true;
       fireFlash();
       toast.success("Photo queued for upload");
-    } finally {
-      URL.revokeObjectURL(url);
+    } catch { toast.error("This photo could not be opened. Please download it to your phone and try again."); }
+    finally {
+      finishGalleryFile(fingerprint, success);
+      if (url) URL.revokeObjectURL(url);
+      if (fileRef.current) fileRef.current.value = "";
     }
   };
 
   const clearClip = () => {
-    setClip((c) => {
-      if (c) URL.revokeObjectURL(c.url);
-      return null;
-    });
-    setClipError(null);
     if (videoInputRef.current) videoInputRef.current.value = "";
   };
 
   const stopRecording = () => {
     const rec = recorderRef.current;
-    if (rec && rec.state !== "inactive") rec.stop();
+    if (recordLimitRef.current) clearTimeout(recordLimitRef.current);
+    if (rec && rec.state !== "inactive") {
+      try { rec.requestData(); rec.stop(); } catch { /* already stopping */ }
+    }
   };
 
   const startRecording = () => {
     const stream = streamRef.current;
-    if (!stream || recording) return;
+    if (!stream || recorderRef.current || closingRef.current) return;
     clearClip();
     const mimeType = pickRecorderMime();
     let rec: MediaRecorder;
@@ -435,24 +487,32 @@ export function CameraCapture({
       toast.error("Video recording is not supported on this browser.");
       return;
     }
-    chunksRef.current = [];
+    const chunks: BlobPart[] = [];
     rec.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      if (e.data && e.data.size > 0) chunks.push(e.data);
     };
+    let settle: () => void = () => {};
+    const finalized = new Promise<void>(resolve => { settle = resolve; });
+    savingRef.current = Promise.all([savingRef.current, finalized]).then(() => {});
     rec.onstop = () => {
+      if (recordLimitRef.current) clearTimeout(recordLimitRef.current);
       const type = rec.mimeType || mimeType || "video/mp4";
-      const blob = new Blob(chunksRef.current, { type });
-      chunksRef.current = [];
+      const blob = new Blob(chunks, { type });
+      chunks.length = 0;
       setRecording(false);
       if (blob.size > 0) {
         // Zero-friction: persist + upload immediately, stay in the viewfinder.
-        void enqueueVideo(blob, type);
-      }
+        void enqueueVideo(blob, type).catch(() => toast.error("Video could not be saved. Keep this page open and try again.")).finally(settle);
+      } else settle();
       recorderRef.current = null;
     };
+    rec.onerror = () => { toast("Recording interrupted — saving the available clip."); stopRecording(); };
     recorderRef.current = rec;
     setRecording(true);
-    rec.start();
+    try {
+      rec.start(1000);
+      recordLimitRef.current = setTimeout(stopRecording, MAX_VIDEO_SECONDS * 1000);
+    } catch { recorderRef.current = null; setRecording(false); settle(); toast.error("Could not start recording."); }
   };
 
 
@@ -466,23 +526,32 @@ export function CameraCapture({
     const file = e.target.files?.[0];
     if (!file) return;
     clearClip();
-    const url = URL.createObjectURL(file);
+    const guard = galleryFileError(file.size);
+    if (guard) { toast.error(guard); return; }
+    const fingerprint = galleryFingerprint(event.id, file);
+    if (!await claimGalleryFile(fingerprint)) { toast("This video has already been selected for this ceremony."); return; }
+    let url: string | undefined;
+    let success = false;
     try {
+      const mime = file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : /\.webm$/i.test(file.name) ? "video/webm" : "video/mp4");
+      const blob = new Blob([await file.arrayBuffer()], { type: mime });
+      url = URL.createObjectURL(blob);
       const duration = await readVideoDuration(url);
-      if (Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.5) {
-        setClipError("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error("Unreadable duration");
+      if (duration > MAX_VIDEO_SECONDS) {
         toast.error("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
       }
-      else await enqueueVideo(file, file.type || "video/mp4");
+      else { await enqueueVideo(blob, mime, fingerprint); success = true; }
     } catch {
-      await enqueueVideo(file, file.type || "video/mp4");
+      toast.error("This video could not be read. Please choose a downloaded clip.");
     } finally {
-      URL.revokeObjectURL(url);
+      finishGalleryFile(fingerprint, success);
+      if (url) URL.revokeObjectURL(url);
       if (videoInputRef.current) videoInputRef.current.value = "";
     }
   };
 
-  async function enqueueVideo(blob: Blob, mime: string) {
+  async function enqueueVideo(blob: Blob, mime: string, fingerprint?: string) {
     await enqueuePhoto({
       id: newQueueId(),
       blob,
@@ -491,6 +560,7 @@ export function CameraCapture({
       media_type: "video",
       content_type: mime,
       ext: extForVideo(mime),
+      fingerprint,
     });
     toast.success("🎥 Video saved — sending in background");
   }
@@ -498,32 +568,72 @@ export function CameraCapture({
   // Keep the screen awake while the camera is open.
   useEffect(() => {
     let lock: any = null;
+    let acquiring = false;
+    let disposed = false;
     const nav = navigator as any;
     const acquire = async () => {
       try {
-        if (nav.wakeLock && document.visibilityState === "visible") lock = await nav.wakeLock.request("screen");
+        if (!acquiring && !lock && nav.wakeLock && document.visibilityState === "visible") {
+          acquiring = true;
+          const next = await nav.wakeLock.request("screen");
+          if (disposed) await next.release();
+          else { lock = next; next.addEventListener("release", () => { lock = null; }); }
+        }
       } catch { /* unsupported */ }
+      finally { acquiring = false; }
     };
     const onVis = () => { if (document.visibilityState === "visible") void acquire(); };
     void acquire();
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      disposed = true;
       document.removeEventListener("visibilitychange", onVis);
       lock?.release?.().catch?.(() => {});
     };
   }, []);
 
-  useEffect(() => () => {
-    if (clip) URL.revokeObjectURL(clip.url);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const closeView = async () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    stopRecording();
+    await savingRef.current;
+    onDone();
+  };
+  useEffect(() => {
+    if (!liveStatusVerified) return; // Connectivity loss never claims the ceremony ended.
+    const current = liveEvents.find(ev => ev.id === event.id);
+    const active = current?.status === "active" || current?.status === "live";
+    const gallery = current?.status === "over" || current?.status === "grace";
+    if (!current || (mode === "camera" ? !active : !gallery)) {
+      toast("This ceremony has concluded");
+      void closeView();
+    }
+  }, [liveEvents, liveStatusVerified, event.id, mode]);
+  useEffect(() => {
+    const hide = () => stopRecording();
+    const resume = () => {
+      if (document.visibilityState === "hidden") { hide(); return; }
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (mode === "camera" && (!track || track.readyState === "ended" || track.muted)) setRevival(n => n + 1);
+      else void videoRef.current?.play().catch(() => setRevival(n => n + 1));
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      hide();
+      if (zoomRafRef.current != null) cancelAnimationFrame(zoomRafRef.current);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pagehide", hide); window.removeEventListener("pageshow", resume);
+    };
+  }, [mode]);
 
   return (
-    <div className="fixed inset-0 bg-black z-50 flex flex-col">
+    <div className="camera-screen fixed inset-0 bg-camera z-50 flex flex-col">
       <QueueBadge />
       <header className="flex items-center justify-between px-5 py-4 bg-gradient-to-b from-black/80 to-transparent absolute top-0 inset-x-0 z-10">
         <button
-          onClick={onDone}
+          onClick={() => void closeView()}
           className="text-white/90 font-body text-xs tracking-[0.25em] uppercase border border-white/30 rounded-full px-3 py-2"
         >
           ✕ Close
@@ -546,6 +656,7 @@ export function CameraCapture({
             ref={videoRef}
             playsInline
             muted
+            autoPlay
             className="w-full h-full object-cover"
             style={{ transform: facing === "user" ? "scale3d(-1, 1, 1)" : undefined, willChange: "transform" }}
           />
@@ -569,7 +680,7 @@ export function CameraCapture({
           )}
 
           {/* Bottom control stack */}
-          <div className="absolute bottom-0 inset-x-0 z-20 pb-8 pt-6 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-4">
+          <div className="camera-controls absolute bottom-0 inset-x-0 z-20 pb-8 pt-6 bg-gradient-to-t from-camera/80 to-transparent flex flex-col items-center gap-4">
             {zoomCaps && (
               <>
                 <div className="flex items-center gap-2">

@@ -61,7 +61,7 @@ export async function requestBackgroundSync() {
     // Background Sync is supported on Chromium; iOS Safari will throw here.
     // In that case the in-page queue keeps retrying while the tab is alive.
     // @ts-expect-error — sync is not in the TS lib but exists on ServiceWorkerRegistration.
-    await reg.sync?.register("wedding-upload-queue");
+    await reg.sync?.register("wedding-upload-sync");
   } catch {
     /* not supported — fall back to in-page retry */
   }

@@ -44,7 +44,7 @@ async function idbGetAll() {
   return await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readonly");
     const req = tx.objectStore(STORE).getAll();
-    req.onsuccess = () => resolve(req.result || []);
+    req.onsuccess = () => { resolve(req.result || []); db.close(); };
     req.onerror = () => reject(req.error);
   });
 }
@@ -54,7 +54,7 @@ async function idbDelete(id) {
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
     tx.objectStore(STORE).delete(id);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -64,7 +64,7 @@ async function idbPut(item) {
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
     tx.objectStore(STORE).put(item);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { db.close(); resolve(); };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -135,7 +135,11 @@ async function uploadOne(item) {
   }
 }
 
-async function flushQueue({ allowWhenVisible = false } = {}) {
+async function flushQueue(options = {}) {
+  if (self.navigator.locks) return self.navigator.locks.request("wedding-upload-owner", () => drainQueue(options));
+  return drainQueue(options);
+}
+async function drainQueue({ allowWhenVisible = false } = {}) {
   if (flushing) return true;
   if (!allowWhenVisible && (await hasVisibleClient())) {
     await notifyClients("resume-upload-queue");
@@ -147,11 +151,19 @@ async function flushQueue({ allowWhenVisible = false } = {}) {
     const items = (await idbGetAll()).sort((a, b) =>
       ((a.media_type === "video") - (b.media_type === "video")) || ((a.created_at || 0) - (b.created_at || 0)));
     for (const item of items) {
+      if (item.rejected_reason) continue;
       try {
         await uploadOne(item);
         await idbDelete(item.id);
         await notifyClients("wedding-upload-queue:item-uploaded", { itemId: item.id });
       } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/guest.*(deleted|not found|does not exist)|event.*(ended|closed|not active)|ceremony.*(ended|closed)/i.test(message)) {
+          item.rejected_reason = message;
+          await idbPut(item);
+          await notifyClients("wedding-upload-queue:item-uploaded", { itemId: item.id, retained: true });
+          continue;
+        }
         await notifyClients("wedding-upload-queue:error", {
           itemId: item?.id,
           message: error instanceof Error ? error.message : String(error),
@@ -166,7 +178,7 @@ async function flushQueue({ allowWhenVisible = false } = {}) {
 }
 
 self.addEventListener("sync", (event) => {
-  if (event.tag === "wedding-upload-queue") {
+  if (event.tag === "wedding-upload-sync" || event.tag === "wedding-upload-queue") {
     event.waitUntil(
       flushQueue().then((ok) => {
         if (!ok) throw new Error("wedding_upload_queue_retry_needed");

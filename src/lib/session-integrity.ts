@@ -1,6 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
 import { clearGuest, loadGuest } from "./wedding-storage";
-import { purgeDeletedGuest } from "./upload-queue";
 
 // Verifies the locally-stored guest still exists in the database.
 // Returns true when the session is valid (or when we can't reach the
@@ -14,7 +13,6 @@ export async function verifyGuestSession(): Promise<boolean> {
     });
     if (error) return true; // network / transient — trust local session
     if (data === false) {
-      await purgeDeletedGuest(g.id);
       clearGuest();
       return false;
     }

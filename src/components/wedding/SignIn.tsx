@@ -1,5 +1,4 @@
-import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { saveGuest, type CoupleChoice, type GuestSession } from "@/lib/wedding-storage";
 import { normalizeMobile, isValidE164 } from "@/lib/phone";
@@ -9,11 +8,10 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
   const [mobile, setMobile] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const busy = useRef(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy.current || !name.trim() || !mobile.trim()) return;
+    if (!name.trim() || !mobile.trim()) return;
     setLoading(true);
     setError(null);
     const trimmedName = name.trim();
@@ -26,7 +24,6 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
     const toChoice = (v: string | null | undefined): CoupleChoice | undefined =>
       v === "sohail_bushra" || v === "ashu_shayma" || v === "both" ? v : undefined;
     try {
-      busy.current = true;
       // Secure RPC: returns existing guest by mobile, or inserts a new one.
       // Direct read/write on `guests` is no longer permitted by RLS.
       const { data, error } = await supabase.rpc("register_or_fetch_guest", {
@@ -36,21 +33,19 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       if (!row) throw new Error("Could not register guest.");
-      // If the database already has a couple choice, skip the selection screen.
-      const saved = toChoice(row.attending_for);
       const g: GuestSession = {
         id: row.id,
         name: row.name,
         mobile: row.mobile,
-        attending_for: saved,
-        attending_confirmed: !!saved,
+        // Brand-new guests must go through the Celebration Gate.
+        // Returning guests keep whatever choice they saved previously.
+        attending_for: row.is_new ? undefined : toChoice(row.attending_for),
       };
       saveGuest(g);
       onDone(g);
     } catch (err: any) {
       setError(err.message ?? "Could not sign you in.");
     } finally {
-      busy.current = false;
       setLoading(false);
     }
   };
@@ -101,13 +96,13 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
 
           {error && <p className="text-destructive text-sm font-body">{error}</p>}
 
-          <Button
+          <button
             type="submit"
             disabled={loading}
             className="w-full bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 rounded-full shadow-gold hover:brightness-110 active:scale-[0.98] transition disabled:opacity-60 mt-6"
           >
             {loading ? "Entering…" : "Enter Celebration"}
-          </Button>
+          </button>
         </form>
       </div>
     </div>

@@ -1,6 +1,4 @@
-import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
+import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { saveGuest, type CoupleChoice, type GuestSession } from "@/lib/wedding-storage";
 
@@ -39,11 +37,9 @@ export function CelebrationGate({
 }) {
   const [selected, setSelected] = useState<CoupleChoice | null>(null);
   const [loading, setLoading] = useState(false);
-  const busy = useRef(false);
 
   const confirm = async () => {
-    if (!selected || busy.current) return;
-    busy.current = true;
+    if (!selected) return;
     setLoading(true);
     try {
       const { error } = await supabase.rpc("update_guest_attending", {
@@ -51,12 +47,10 @@ export function CelebrationGate({
         _attending_for: selected,
       });
       if (error) throw error;
-      const next = { ...guest, attending_for: selected, attending_confirmed: true };
+      const next = { ...guest, attending_for: selected };
       saveGuest(next);
       onDone(next);
-    } catch { toast.error("Could not confirm your selection. Please try again."); }
-    finally {
-      busy.current = false;
+    } finally {
       setLoading(false);
     }
   };
@@ -80,7 +74,7 @@ export function CelebrationGate({
           {OPTIONS.map((opt) => {
             const isSelected = selected === opt.value;
             return (
-              <Button variant="ghost"
+              <button
                 key={opt.value}
                 type="button"
                 onClick={() => setSelected(opt.value)}
@@ -101,18 +95,18 @@ export function CelebrationGate({
                     <p className="font-body text-xs text-muted-foreground mt-1 italic">{opt.subtitle}</p>
                   </div>
                 </div>
-              </Button>
+              </button>
             );
           })}
         </div>
 
-        <Button
+        <button
           onClick={confirm}
           disabled={!selected || loading}
           className="mt-8 w-full bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 rounded-full shadow-gold hover:brightness-110 active:scale-[0.98] transition disabled:opacity-40"
         >
           {loading ? "Confirming…" : "Continue"}
-        </Button>
+        </button>
       </div>
     </div>
   );

@@ -298,16 +298,7 @@ async function processLoop() {
   if (processing) return;
   processing = true;
   try {
-    if (navigator.locks) {
-      await navigator.locks.request("wedding-upload-owner", async () => {
-        // Reconcile disk after another tab/worker owned the queue.
-        if (!memoryOnly) {
-          const disk = await idbGetAll();
-          for (let i = queue.length - 1; i >= 0; i--) if (!disk.some(it => it.id === queue[i].id)) queue.splice(i, 1);
-        }
-        await drain();
-      });
-    } else await drain();
+    await drain();
   } finally { processing = false; }
 }
 
@@ -395,11 +386,6 @@ if (typeof window !== "undefined") {
       reconnect();
     }
   });
-  window.addEventListener("focus", () => {
-    retryAttempt = 0;
-    reconnect();
-  });
-  window.addEventListener("pageshow", reconnect);
 }
 
 // --- Tab-close guard + screen wake lock while uploads are pending ---

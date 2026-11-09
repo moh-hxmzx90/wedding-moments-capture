@@ -86,7 +86,7 @@ function WeddingApp() {
 
   if (!guest) return <SignIn onDone={setGuest} />;
 
-  if (!guest.attending_for || !guest.attending_confirmed) {
+  if (!guest.attending_for) {
     return <CelebrationGate guest={guest} onDone={setGuest} />;
   }
 

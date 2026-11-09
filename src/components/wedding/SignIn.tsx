@@ -36,13 +36,14 @@ export function SignIn({ onDone }: { onDone: (g: GuestSession) => void }) {
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       if (!row) throw new Error("Could not register guest.");
+      // If the database already has a couple choice, skip the selection screen.
+      const saved = toChoice(row.attending_for);
       const g: GuestSession = {
         id: row.id,
         name: row.name,
         mobile: row.mobile,
-        // Brand-new guests must go through the Celebration Gate.
-        // Returning guests keep whatever choice they saved previously.
-        attending_for: row.is_new ? undefined : toChoice(row.attending_for),
+        attending_for: saved,
+        attending_confirmed: !!saved,
       };
       saveGuest(g);
       onDone(g);

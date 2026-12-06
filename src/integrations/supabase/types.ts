@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.18"
   }
   public: {
     Tables: {
@@ -24,6 +24,7 @@ export type Database = {
           title: string
           watermark_text: string | null
         }
+        ComputedFields: never
         Insert: {
           couple_association: string
           created_at?: string
@@ -52,6 +53,7 @@ export type Database = {
           mobile: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           attending_for: string
           created_at?: string
@@ -77,6 +79,7 @@ export type Database = {
           media_type: string
           storage_url: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_id: string
@@ -132,9 +135,9 @@ export type Database = {
         Args: { _photo_id: string; _ttl_seconds?: number }
         Returns: string
       }
-      is_admin: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       list_active_events: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           couple_association: string
           gallery_closes_at: string
@@ -161,7 +164,7 @@ export type Database = {
         }[]
       }
       list_public_events: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           couple_association: string
           created_at: string

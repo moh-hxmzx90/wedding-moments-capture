@@ -75,6 +75,7 @@ function isDimAmbient() {
 }
 
 const MAX_VIDEO_SECONDS = 60;
+const MAX_BATCH_FILES = 10;
 
 function pickRecorderMime(): string | undefined {
   const candidates = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
@@ -370,18 +371,27 @@ export function CameraCapture({
   };
 
   const onFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) {
+    const selected = Array.from(e.target.files ?? []);
+    if (fileRef.current) fileRef.current.value = "";
+    if (selected.length === 0) {
       onDone();
       return;
     }
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await loadImage(url);
-      await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
-      fireFlash();
-    } finally {
-      URL.revokeObjectURL(url);
+    if (selected.length > MAX_BATCH_FILES) {
+      toast.warning("Only the first 10 files were added.");
+    }
+    const batch = selected.slice(0, MAX_BATCH_FILES);
+    for (const file of batch) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await loadImage(url);
+        await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
+        fireFlash();
+      } catch {
+        toast.error(`Could not process ${file.name || "photo"}.`);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
     }
   };
 
@@ -442,22 +452,30 @@ export function CameraCapture({
   }, [captureMode]);
 
   const onVideoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selected = Array.from(e.target.files ?? []);
+    if (videoInputRef.current) videoInputRef.current.value = "";
+    if (selected.length === 0) return;
     clearClip();
-    const url = URL.createObjectURL(file);
-    try {
-      const duration = await readVideoDuration(url);
-      if (Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.5) {
-        setClipError("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
-        toast.error("Video exceeds 1 minute limit. Please trim or record a shorter clip.");
+    if (selected.length > MAX_BATCH_FILES) {
+      toast.warning("Only the first 10 files were added.");
+    }
+    const batch = selected.slice(0, MAX_BATCH_FILES);
+    for (const file of batch) {
+      const url = URL.createObjectURL(file);
+      try {
+        const duration = await readVideoDuration(url);
+        if (Number.isFinite(duration) && duration > MAX_VIDEO_SECONDS + 0.5) {
+          const msg = `${file.name || "Video"} exceeds 1 minute limit. Please trim or record a shorter clip.`;
+          setClipError(msg);
+          toast.error(msg);
+        } else {
+          await enqueueVideo(file, file.type || "video/mp4");
+        }
+      } catch {
+        await enqueueVideo(file, file.type || "video/mp4");
+      } finally {
+        URL.revokeObjectURL(url);
       }
-      else await enqueueVideo(file, file.type || "video/mp4");
-    } catch {
-      await enqueueVideo(file, file.type || "video/mp4");
-    } finally {
-      URL.revokeObjectURL(url);
-      if (videoInputRef.current) videoInputRef.current.value = "";
     }
   };
 
@@ -497,9 +515,9 @@ export function CameraCapture({
   }, []);
 
   return (
-    <div className="fixed inset-0 bg-black z-50 flex flex-col">
+    <div className="fixed inset-0 h-dvh overflow-hidden bg-black z-50 flex flex-col">
       <UploadQueueStatus variant="camera" />
-      <header className="flex items-center justify-between px-5 py-4 bg-gradient-to-b from-black/80 to-transparent absolute top-0 inset-x-0 z-10">
+      <header className="flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/75 to-transparent absolute top-0 inset-x-0 z-20">
         <button
           onClick={onDone}
           className="text-white/90 font-body text-xs tracking-[0.25em] uppercase border border-white/30 rounded-full px-3 py-2"
@@ -537,7 +555,7 @@ export function CameraCapture({
           )}
 
           {/* Bottom control stack */}
-          <div className="absolute bottom-0 inset-x-0 z-20 pb-8 pt-6 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-4">
+          <div className="absolute bottom-0 inset-x-0 z-20 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-3">
             {recording && <RecTimer onLimit={stopRecording} />}
 
             {zoomCaps && !recording && (
@@ -662,6 +680,7 @@ export function CameraCapture({
             ref={fileRef}
             type="file"
             accept="image/*"
+            multiple
             className="hidden"
             onChange={onFileChosen}
           />
@@ -669,6 +688,7 @@ export function CameraCapture({
             ref={videoInputRef}
             type="file"
             accept="video/mp4,video/quicktime,video/*"
+            multiple
             className="hidden"
             onChange={onVideoChosen}
           />
@@ -693,16 +713,17 @@ export function CameraCapture({
               onClick={() => fileRef.current?.click()}
               className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
             >
-              Choose Photo
+              Choose Photos
             </button>
           ) : (
             <button
               onClick={() => videoInputRef.current?.click()}
               className="bg-gold-gradient text-primary-foreground font-body tracking-[0.25em] uppercase text-sm py-4 px-8 rounded-full shadow-gold"
             >
-              🎥 Choose Video
+              🎥 Choose Videos
             </button>
           )}
+          <p className="text-xs font-body text-white/60">Select up to {MAX_BATCH_FILES} files at a time</p>
         </div>
       )}
 

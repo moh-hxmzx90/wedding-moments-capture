@@ -5,7 +5,8 @@ import type { EventRow } from "./Timeline";
 import wmSohail from "@/assets/watermark-sohail-bushra.png";
 import wmAshu from "@/assets/watermark-ashu-shayma.png";
 import wmJoint from "@/assets/watermark-joint.png";
-import { enqueuePhoto, newQueueId, resumeQueue, subscribeQueue, type QueueStatus } from "@/lib/upload-queue";
+import { enqueuePhoto, newQueueId } from "@/lib/upload-queue";
+import { UploadQueueStatus } from "./UploadQueueStatus";
 
 function watermarkFor(couple: EventRow["couple_association"]) {
   if (couple === "sohail_bushra") return wmSohail;
@@ -108,27 +109,6 @@ function readVideoDuration(url: string): Promise<number> {
   });
 }
 
-function QueueBadge() {
-  const [status, setStatus] = useState<QueueStatus>({ count: 0, offline: false, retrying: false });
-  useEffect(() => subscribeQueue(setStatus), []);
-  if (status.count === 0) return null;
-  const base = "absolute top-20 right-4 z-30 px-3 py-2 rounded-full text-xs font-body tracking-wide border shadow-lg";
-  const onTap = () => resumeQueue();
-  if (status.offline) {
-    return (
-      <button onClick={onTap} className={`${base} bg-red-600/80 border-red-300/40 text-white`}>
-        Network offline: {status.count} pending ⚠️
-      </button>
-    );
-  }
-  const label = status.retrying ? `☁️ ${status.count} retrying…` : `☁️ ${status.count} sending…`;
-  return (
-    <button onClick={onTap} className={`${base} bg-black/70 border-[var(--gold)]/50 text-gold`}>
-      {label}
-    </button>
-  );
-}
-
 /** Isolated REC timer: updates its own DOM text via ref, never re-renders the parent. */
 const RecTimer = memo(function RecTimer({ onLimit }: { onLimit: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -148,7 +128,7 @@ const RecTimer = memo(function RecTimer({ onLimit }: { onLimit: () => void }) {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <div className="absolute top-24 inset-x-0 z-20 flex justify-center pointer-events-none">
+    <div className="flex justify-center pointer-events-none">
       <span className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/90 text-white text-xs font-body tracking-widest">
         <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
         <span ref={ref}>REC 00:00 / {fmt(MAX_VIDEO_SECONDS)}</span>
@@ -400,7 +380,6 @@ export function CameraCapture({
       const img = await loadImage(url);
       await captureAndEnqueue(img, img.naturalWidth, img.naturalHeight);
       fireFlash();
-      toast.success("Photo queued for upload");
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -492,7 +471,6 @@ export function CameraCapture({
       content_type: mime,
       ext: extForVideo(mime),
     });
-    toast.success("🎥 Video saved — sending in background");
   }
 
   // Keep the screen awake while the camera is open.
@@ -520,7 +498,7 @@ export function CameraCapture({
 
   return (
     <div className="fixed inset-0 bg-black z-50 flex flex-col">
-      <QueueBadge />
+      <UploadQueueStatus variant="camera" />
       <header className="flex items-center justify-between px-5 py-4 bg-gradient-to-b from-black/80 to-transparent absolute top-0 inset-x-0 z-10">
         <button
           onClick={onDone}
@@ -558,18 +536,15 @@ export function CameraCapture({
             </div>
           )}
 
-          {/* Recording indicator */}
-          {recording && <RecTimer onLimit={stopRecording} />}
-
-          {/* Floating zoom factor badge */}
-          {zoomCaps && !recording && (
-            <span ref={zoomBadgeRef} className="absolute top-32 right-4 z-20 px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
-              {zoom.toFixed(1)}x
-            </span>
-          )}
-
           {/* Bottom control stack */}
           <div className="absolute bottom-0 inset-x-0 z-20 pb-8 pt-6 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center gap-4">
+            {recording && <RecTimer onLimit={stopRecording} />}
+
+            {zoomCaps && !recording && (
+              <span ref={zoomBadgeRef} className="px-3 py-1 rounded-full bg-black/60 border border-[var(--gold)]/50 text-gold text-xs font-body tracking-widest">
+                {zoom.toFixed(1)}x
+              </span>
+            )}
             {zoomCaps && (
               <>
                 <div className="flex items-center gap-2">

@@ -5,6 +5,7 @@ import { SignIn } from "@/components/wedding/SignIn";
 import { CelebrationGate } from "@/components/wedding/CelebrationGate";
 import { Timeline, type EventRow } from "@/components/wedding/Timeline";
 import { CameraCapture } from "@/components/wedding/CameraCapture";
+import { UploadQueueStatus } from "@/components/wedding/UploadQueueStatus";
 import { clearGuest, loadGuest, type GuestSession } from "@/lib/wedding-storage";
 import { registerBackgroundSync } from "@/lib/register-sw";
 import { resumeQueue } from "@/lib/upload-queue";
@@ -75,6 +76,7 @@ function WeddingApp() {
 
   return (
     <>
+      {!capture && <UploadQueueStatus variant="timeline" />}
       <Timeline
         guest={guest}
         onOpen={(event, mode) => setCapture({ event, mode })}
